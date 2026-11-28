@@ -32,7 +32,7 @@ export interface EventDoc {
   capacity: number | null;
   /** false は下書き（管理者だけが見られる） */
   published: boolean;
-  /** 申込数。申込とキャンセルで ±1 する（段階 5-B） */
+  /** 申込数。申込とキャンセルで ±1 する */
   registrationCount: number;
   createdAt: Timestamp | null;
   updatedAt: Timestamp | null;
