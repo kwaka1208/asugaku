@@ -1,10 +1,21 @@
 // トップページ。グループ名・管理者の名前・説明と、ログインのボタンを出す。誰でも見られる
+// メンバーには、ログインのボタンの代わりに、これからのイベントを出す
+import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
+import { EventList } from '@/components/EventList';
 import { LoginButton } from '@/components/LoginButton';
 import { LoadError, Loading } from '@/components/Status';
+import { eventKeys } from '@/lib/eventKeys';
+import { upcomingEvents } from '@/lib/eventOrder';
+import { listPublishedEvents } from '@/lib/events';
+import { db } from '@/lib/firebase';
+import { listMyRegistrations } from '@/lib/registrations';
 import { homePathFor } from '@/lib/session';
 import { useSession } from '@/session/SessionProvider';
+
+/** トップページに出す、これからのイベントの数。残りはイベントの一覧で見る */
+const TOP_EVENTS = 3;
 
 export function TopPage() {
   const { state } = useSession();
@@ -47,13 +58,8 @@ export function TopPage() {
         {group.description && <p className="description">{group.description}</p>}
       </section>
 
-      {/* メンバーには、カードで囲まず、次に進むボタンだけを出す */}
       {session.kind === 'member' ? (
-        <div className="actions">
-          <Link to="/events" className="button-primary">
-            イベントを見る
-          </Link>
-        </div>
+        <UpcomingEvents uid={session.member.uid} />
       ) : (
         <section className="card">
           {withdrawn && (
@@ -98,5 +104,48 @@ export function TopPage() {
         </section>
       )}
     </main>
+  );
+}
+
+/** メンバー向けの、これからのイベント（開始の早い順に TOP_EVENTS 件まで）と、一覧へのボタン */
+function UpcomingEvents({ uid }: { uid: string }) {
+  // イベントの一覧と同じキーなので、一覧に移っても読み直さない
+  const events = useQuery({ queryKey: eventKeys.published, queryFn: () => listPublishedEvents(db) });
+  const mine = useQuery({ queryKey: eventKeys.myRegistrations(uid), queryFn: () => listMyRegistrations(db, uid) });
+
+  let content;
+  if (events.isPending || mine.isPending) {
+    content = <div className="skeleton" style={{ height: 80 }} aria-busy="true" />;
+  } else if (events.isError || mine.isError) {
+    content = <p role="alert">イベントを読み込めませんでした。通信状況を確認して、再読み込みしてください。</p>;
+  } else {
+    const now = new Date();
+    const registered = new Set(mine.data.map((r) => r.eventId));
+    const upcoming = upcomingEvents(events.data, now);
+    content =
+      upcoming.length === 0 ? (
+        <p>予定しているイベントはありません。</p>
+      ) : (
+        <>
+          <EventList events={upcoming.slice(0, TOP_EVENTS)} registered={registered} now={now} />
+          {upcoming.length > TOP_EVENTS && (
+            <p className="more">ほかに {upcoming.length - TOP_EVENTS} 件のイベントがあります。</p>
+          )}
+        </>
+      );
+  }
+
+  return (
+    <section className="stack" aria-labelledby="upcoming">
+      <h2 id="upcoming" className="list-heading">
+        これからのイベント
+      </h2>
+      {content}
+      <div className="actions">
+        <Link to="/events" className="button-secondary">
+          すべてのイベントを見る
+        </Link>
+      </div>
+    </section>
   );
 }
