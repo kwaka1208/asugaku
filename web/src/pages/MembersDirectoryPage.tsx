@@ -1,4 +1,5 @@
-// メンバー一覧（メンバー）。画像、ニックネーム、自己紹介、URL だけを、ひとり一行で並べる。
+// メンバー一覧（メンバー）。画像、ニックネーム、自己紹介、URL だけを並べる。
+// 1 行目にニックネーム、2 行目に自己紹介と URL を置き、名前の長さで並びがずれないようにする。
 // 自己紹介と URL は、本人がマイページで書く
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
@@ -38,11 +39,15 @@ export function MembersDirectoryPage() {
                   {entry.nickname}
                   {entry.uid === me.uid && <span className="badge badge-self">あなた</span>}
                 </span>
-                {entry.bio && <span className="directory-bio">{entry.bio}</span>}
-                {entry.url && (
-                  <a className="directory-url" href={entry.url} target="_blank" rel="noopener noreferrer nofollow ugc">
-                    {entry.url}
-                  </a>
+                {(entry.bio || entry.url) && (
+                  <span className="directory-detail">
+                    {entry.bio && <span className="directory-bio">{entry.bio}</span>}
+                    {entry.url && (
+                      <a className="directory-url" href={entry.url} target="_blank" rel="noopener noreferrer nofollow ugc">
+                        {entry.url}
+                      </a>
+                    )}
+                  </span>
                 )}
               </div>
             </li>
