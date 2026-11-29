@@ -93,6 +93,30 @@ describe('フォームの値を保存する値にする', () => {
   });
 });
 
+describe('オンライン', () => {
+  it('オンラインなら、会場は「オンライン」、住所は空にし、接続先を残す', () => {
+    const result = formToInput({ ...valid, venue: '', address: '奈良', online: true, onlineAccess: ' https://meet.example.com/abc ' });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.input.venue).toBe('オンライン');
+    expect(result.input.address).toBe('');
+    expect(result.input.online).toBe(true);
+    expect(result.input.onlineAccess).toBe('https://meet.example.com/abc');
+  });
+
+  it('オンラインでなければ、接続先は保存しない', () => {
+    const result = formToInput({ ...valid, online: false, onlineAccess: 'https://meet.example.com/abc' });
+    expect(result.ok && result.input.onlineAccess).toBe('');
+  });
+
+  it('接続先は空でもよいが、長すぎると受け付けない', () => {
+    expect(errorsOf({ ...valid, online: true, onlineAccess: '' })).toEqual([]);
+    expect(errorsOf({ ...valid, online: true, onlineAccess: 'a'.repeat(1001) })).toEqual([
+      '接続先は 1000 文字以内にしてください。',
+    ]);
+  });
+});
+
 describe('保存されたイベントを編集フォームの値にする', () => {
   const start = new Date(2026, 11, 5, 10, 0);
   const event: EventDoc = {
@@ -104,6 +128,7 @@ describe('保存されたイベントを編集フォームの値にする', () =
     deadlineAt: Timestamp.fromDate(start),
     venue: '会場',
     address: '',
+    online: false,
     capacity: null,
     published: false,
     registrationCount: 0,
@@ -116,6 +141,13 @@ describe('保存されたイベントを編集フォームの値にする', () =
     expect(form.deadlineAt).toBe('');
     expect(form.capacity).toBe('');
     expect(form.startAt).toBe('2026-12-05T10:00');
+  });
+
+  it('オンラインのイベントは、会場を空にし、読んだ接続先を入れる', () => {
+    const form = eventToForm({ ...event, online: true, venue: 'オンライン' }, 'https://meet.example.com/abc');
+    expect(form.online).toBe(true);
+    expect(form.venue).toBe('');
+    expect(form.onlineAccess).toBe('https://meet.example.com/abc');
   });
 
   it('締切が別なら、その日時を入れる', () => {

@@ -644,6 +644,12 @@ input[type='radio'] {
   font-family: inherit;
   font-size: 16px; /* iOS の自動ズームを防ぐ */
 }
+.input:disabled {
+  border-color: var(--border);
+  background: var(--disabled-bg);
+  color: var(--disabled-text);
+  cursor: not-allowed;
+}
 .textarea {
   padding: 10px 12px;
   resize: vertical;

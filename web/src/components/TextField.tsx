@@ -6,19 +6,21 @@ interface Props {
   onChange: (value: string) => void;
   maxLength: number;
   required?: boolean;
+  disabled?: boolean;
   multiline?: boolean;
   help?: string;
   /** multiline のときの行数 */
   rows?: number;
 }
 
-export function TextField({ label, value, onChange, maxLength, required = false, multiline = false, help, rows = 4 }: Props) {
+export function TextField({ label, value, onChange, maxLength, required = false, disabled = false, multiline = false, help, rows = 4 }: Props) {
   const id = useId();
   const helpId = help ? `${id}-help` : undefined;
   const common = {
     id,
     value,
     required,
+    disabled,
     maxLength,
     'aria-describedby': helpId,
     onChange: (e: { target: { value: string } }) => onChange(e.target.value),

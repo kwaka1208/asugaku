@@ -83,6 +83,19 @@ describe('受付メールとリマインド', () => {
     expect(confirmationMail('テストの会', siteUrl, { ...event, address: '' }, 'はなこ').text).not.toContain('住所：');
   });
 
+  it('会場で開くイベントには、接続先の行を出さない', () => {
+    expect(confirmationMail('テストの会', siteUrl, event, 'はなこ').text).not.toContain('接続先');
+  });
+
+  it('オンラインのイベントには接続先を載せ、未定ならそう伝える', () => {
+    const online = { ...event, venue: 'オンライン', address: '', online: true };
+    const withAccess = reminderMail('テストの会', siteUrl, { ...online, onlineAccess: 'https://meet.example.com/abc' }, 'はなこ');
+    expect(withAccess.text).toContain('会場：オンライン\n接続先：\nhttps://meet.example.com/abc\n');
+    expect(confirmationMail('テストの会', siteUrl, online, 'はなこ').text).toContain(
+      '接続先：決まりしだい、イベントのページに表示します。',
+    );
+  });
+
   it('リマインドの件名は「明日開催」', () => {
     const mail = reminderMail('テストの会', siteUrl, event, 'はなこ');
     expect(mail.subject).toBe('【テストの会】明日開催：はじめてのプログラミング');

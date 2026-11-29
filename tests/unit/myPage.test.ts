@@ -17,6 +17,7 @@ function eventAt(id: string, start: string, overrides: Partial<EventDoc> = {}): 
     deadlineAt: Timestamp.fromDate(s),
     venue: '会場',
     address: '',
+    online: false,
     capacity: null,
     published: true,
     registrationCount: 1,

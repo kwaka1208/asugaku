@@ -11,6 +11,8 @@ const event: EventInput = {
   deadlineAt: new Date(2026, 11, 4, 23, 59),
   venue: '中部公民館',
   address: '奈良県奈良市○○町1-2-3',
+  online: false,
+  onlineAccess: '',
   capacity: 20,
   published: true,
 };

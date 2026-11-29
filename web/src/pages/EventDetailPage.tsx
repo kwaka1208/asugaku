@@ -5,11 +5,12 @@ import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { EventBadge } from '@/components/EventBadge';
 import { Markdown } from '@/components/Markdown';
+import { PostBody } from '@/components/PostBody';
 import { useMember } from '@/components/RequireMember';
 import { Loading, LoadError } from '@/components/Status';
 import { isPermissionDenied } from '@/lib/errors';
 import { eventKeys } from '@/lib/eventKeys';
-import { getEvent, type EventDoc } from '@/lib/events';
+import { getEvent, getOnlineAccess, type EventDoc } from '@/lib/events';
 import { db } from '@/lib/firebase';
 import { formatDateTime, formatEventDate } from '@/lib/format';
 import { isAdminRole, type Member } from '@/lib/membership';
@@ -82,6 +83,14 @@ function EventDetail({ event, registered, me }: { event: EventDoc; registered: b
             {event.venue}
             {event.address && <span className="address">{event.address}</span>}
           </dd>
+          {event.online && (
+            <>
+              <dt>接続先</dt>
+              <dd>
+                <OnlineAccess event={event} canRead={registered || isAdminRole(me.role)} uid={me.uid} />
+              </dd>
+            </>
+          )}
           <dt>定員</dt>
           <dd>
             {event.capacity === null ? '定員なし' : `${event.capacity} 人（残り ${remaining} 人）`}
@@ -102,6 +111,20 @@ function EventDetail({ event, registered, me }: { event: EventDoc; registered: b
       </article>
     </main>
   );
+}
+
+/** オンラインの接続先。読めるのは申し込んだ人と管理者だけなので、ほかの人には申し込むと見られることを伝える */
+function OnlineAccess({ event, canRead, uid }: { event: EventDoc; canRead: boolean; uid: string }) {
+  const access = useQuery({
+    queryKey: eventKeys.onlineAccess(event.id, uid),
+    queryFn: () => getOnlineAccess(db, event.id),
+    enabled: canRead,
+  });
+  if (!canRead) return <span className="help">申し込んだ人だけに表示します。</span>;
+  if (access.isPending) return <span className="help">読み込み中…</span>;
+  if (access.isError) return <span className="error">接続先を読み込めませんでした。再読み込みしてください。</span>;
+  if (!access.data) return <span className="help">決まりしだい、ここに表示します。</span>;
+  return <PostBody text={access.data} />;
 }
 
 function RegistrationPanel({ event, status, me }: { event: EventDoc; status: ReturnType<typeof registrationStatus>; me: Member }) {

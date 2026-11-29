@@ -8,6 +8,8 @@ export const LIMITS = {
   eventBody: 10000,
   eventVenue: 100,
   eventAddress: 200,
+  /** オンラインの接続先（URL、ミーティング ID、パスコードなど） */
+  eventOnlineAccess: 1000,
   /** 定員の上限（下限は 1。定員なしは null） */
   eventCapacity: 10000,
   mailSubject: 200,

@@ -13,6 +13,7 @@ const event: EventDoc = {
   deadlineAt: Timestamp.fromDate(at('2026-12-04T23:59')),
   venue: '会場',
   address: '',
+  online: false,
   capacity: 2,
   published: true,
   registrationCount: 0,

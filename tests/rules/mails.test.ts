@@ -142,6 +142,8 @@ describe('イベントのお知らせ', () => {
       deadlineAt: null,
       venue: 'い'.repeat(100),
       address: 'う'.repeat(200),
+      online: false,
+      onlineAccess: '',
       capacity: 10000,
       published: true,
     };

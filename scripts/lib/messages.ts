@@ -97,6 +97,9 @@ export interface EventSummary {
   endAt: Date;
   venue: string;
   address: string;
+  /** オンラインの接続先。申し込んだ本人宛てのメールにだけ載せる。空なら未定 */
+  onlineAccess?: string;
+  online?: boolean;
 }
 
 function eventLines(siteUrl: string, event: EventSummary): string[] {
@@ -105,6 +108,11 @@ function eventLines(siteUrl: string, event: EventSummary): string[] {
     `日時：${formatEventDate(event.startAt, event.endAt)}`,
     `会場：${event.venue}`,
     ...(event.address ? [`住所：${event.address}`] : []),
+    ...(event.online
+      ? event.onlineAccess
+        ? ['接続先：', event.onlineAccess.trim()]
+        : ['接続先：決まりしだい、イベントのページに表示します。']
+      : []),
     '',
     'イベントの詳細は、次のページをご覧ください。',
     pageUrl(siteUrl, `/events/${event.id}`),

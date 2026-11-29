@@ -184,7 +184,13 @@ export async function runNotify(opts: NotifyOptions): Promise<NotifyResult> {
       endAt: doc.get('endAt').toDate(),
       venue: doc.get('venue'),
       address: doc.get('address') ?? '',
+      online: doc.get('online') === true,
     };
+    // 接続先は、申込者だけが読める別のドキュメントにある
+    if (event.online) {
+      const online = await doc.ref.collection('private').doc('online').get();
+      event.onlineAccess = online.get('access') ?? '';
+    }
     result.events.set(doc.id, event);
     const remind = isReminderDue(event.startAt, reminderHour, now);
     const regs = await doc.ref.collection('registrations').orderBy('createdAt').get();
