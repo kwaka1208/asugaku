@@ -1093,7 +1093,7 @@ details[open] summary {
 }
 
 /* ---------------------------------------------------------------- メンバー一覧 */
-/* ひとり一行。幅が足りないときは、行の中で折り返す */
+/* ひとり二行。1 行目にニックネーム、2 行目に自己紹介と URL。幅が足りないときは、2 行目の中で折り返す */
 .directory {
   gap: 0;
   margin: 0;
@@ -1113,13 +1113,19 @@ details[open] summary {
 }
 .directory-body {
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 16px;
+  flex-direction: column;
+  gap: 4px;
   min-width: 0;
 }
 .directory-name {
   font-weight: 700;
+}
+.directory-detail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 16px;
+  min-width: 0;
 }
 .directory-bio {
   flex: 1 1 16em;
