@@ -1,3 +1,5 @@
+![fireside：火を囲む距離で話そう](web/ogp-default.png)
+
 # fireside
 
 *A slow, welcoming place for small gatherings.*
