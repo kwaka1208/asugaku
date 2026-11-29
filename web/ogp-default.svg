@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1200" height="630" viewBox="0 0 1200 630">
   <!--
-    Fireside の既定の OGP 画像の元データ。web/ogp-default.png はこの SVG から書き出す。
+    fireside の既定の OGP 画像の元データ。web/ogp-default.png はこの SVG から書き出す。
     書体は Dela Gothic One と Alfa Slab One（どちらも Google Fonts）。書き出し方は README の「SNS での見え方（OGP）」を参照
   -->
   <defs>

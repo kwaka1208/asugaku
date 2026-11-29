@@ -1,12 +1,12 @@
-# Fireside の本体を更新する
+# fireside の本体を更新する
 
 テンプレートから作ったリポジトリには、元のリポジトリ（[kwaka1208/fireside](https://github.com/kwaka1208/fireside)）の更新は自動では入りません。不具合の修正や新しい機能を取り込むには、次のどちらかの方法を使います。
 
-- **自動で PR を作る（おすすめ）**：Actions の「Update Fireside」が、元のリポジトリの最新版を取り込む PR を作ります。中身を確かめてからマージします
+- **自動で PR を作る（おすすめ）**：Actions の「Update fireside」が、元のリポジトリの最新版を取り込む PR を作ります。中身を確かめてからマージします
 - **手作業で置き換える**：git のコマンドで置き換えます。自動の方法が使えないときに使います
 
 > [!NOTE]
-> 2026 年 11 月に、名前を EventPost から Fireside に変えました。EventPost のときに作ったリポジトリも、そのまま更新を取り込めます。Secret の `EVENTPOST_UPDATE_TOKEN`、Variable の `EVENTPOST_UPSTREAM`、`.eventpost-keep` は、旧名のままでも読みます。`.eventpost-version` は、次の更新で `.fireside-version` に置き換わります。
+> 2026 年 11 月に、名前を EventPost から fireside に変えました。EventPost のときに作ったリポジトリも、そのまま更新を取り込めます。Secret の `EVENTPOST_UPDATE_TOKEN`、Variable の `EVENTPOST_UPSTREAM`、`.eventpost-keep` は、旧名のままでも読みます。`.eventpost-version` は、次の更新で `.fireside-version` に置き換わります。
 
 ## 何が差し替わるか
 
@@ -29,7 +29,7 @@
 
 ## 自動で PR を作る
 
-Actions の「Update Fireside」（`.github/workflows/update.yml`）が、毎週月曜の朝と、手動で実行したときに、元のリポジトリの最新版と比べます。違いがあれば、ブランチ `fireside-update` に置き換えたコミットを作り、PR を開きます。PR がすでにあれば、最新版で上書きします。元のリポジトリと同じ内容なら、何もしません。
+Actions の「Update fireside」（`.github/workflows/update.yml`）が、毎週月曜の朝と、手動で実行したときに、元のリポジトリの最新版と比べます。違いがあれば、ブランチ `fireside-update` に置き換えたコミットを作り、PR を開きます。PR がすでにあれば、最新版で上書きします。元のリポジトリと同じ内容なら、何もしません。
 
 ### 準備（最初の 1 回だけ）
 
@@ -46,7 +46,7 @@ Actions に最初から用意されているトークンでは、`.github/workfl
 
 1. GitHub の右上のアイコン → **Settings** → **Developer settings** → **Personal access tokens** → **Fine-grained tokens** → **Generate new token** を選びます。
 2. 次のように設定して、**Generate token** を押します。
-   - **Token name**：例「Fireside の更新（リポジトリ名）」
+   - **Token name**：例「fireside の更新（リポジトリ名）」
    - **Expiration**：有効期限。期限が切れたら作り直します（下の「トークンの期限が切れたとき」）
    - **Resource owner**：リポジトリの持ち主（個人または組織）
    - **Repository access**：**Only select repositories** で、このリポジトリだけを選ぶ
@@ -62,7 +62,7 @@ Actions に最初から用意されているトークンでは、`.github/workfl
 
 #### 4. 試しに動かす
 
-**Actions** → **Update Fireside** → **Run workflow** を押します。元のリポジトリと違いがあれば、PR が開きます。
+**Actions** → **Update fireside** → **Run workflow** を押します。元のリポジトリと違いがあれば、PR が開きます。
 
 ### 更新が届いたら
 
@@ -75,7 +75,7 @@ Actions に最初から用意されているトークンでは、`.github/workfl
 
 ### トークンの期限が切れたとき
 
-「Update Fireside」が権限のエラーで失敗するようになります。手順 2 でトークンを作り直し、手順 3 の Secret を新しい値で更新してください（Secret の画面で `FIRESIDE_UPDATE_TOKEN` の鉛筆のアイコンを押します）。
+「Update fireside」が権限のエラーで失敗するようになります。手順 2 でトークンを作り直し、手順 3 の Secret を新しい値で更新してください（Secret の画面で `FIRESIDE_UPDATE_TOKEN` の鉛筆のアイコンを押します）。
 
 ## 手作業で置き換える
 
@@ -109,7 +109,7 @@ git status
 
 ```bash
 # 4. コミットして push する
-git commit -m "Update Fireside"
+git commit -m "Update fireside"
 git push
 ```
 
@@ -176,7 +176,7 @@ Codespaces を使い終わったら、リポジトリのページの **Code** �
 
 ### 旧版に留まりたいとき
 
-新版に移らない場合は、更新の PR をマージせずに閉じ、**Actions** → **Update Fireside** → **Disable workflow** で、更新の取り込みを止めてください。旧版の最後の状態は、元のリポジトリのタグ `v1` にあります。
+新版に移らない場合は、更新の PR をマージせずに閉じ、**Actions** → **Update fireside** → **Disable workflow** で、更新の取り込みを止めてください。旧版の最後の状態は、元のリポジトリのタグ `v1` にあります。
 
 ## 元に戻したいとき
 

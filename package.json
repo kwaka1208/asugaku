@@ -4,7 +4,7 @@
   "private": true,
   "license": "MIT",
   "type": "module",
-  "description": "Fireside — 小さなグループのための、承認制でゆっくりしたイベント管理サイト（GitHub Pages + Firebase + Actions）",
+  "description": "fireside — 小さなグループのための、承認制でゆっくりしたイベント管理サイト（GitHub Pages + Firebase + Actions）",
   "engines": {
     "node": ">=22.12.0"
   },

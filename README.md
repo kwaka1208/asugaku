@@ -1,14 +1,14 @@
-# Fireside
+# fireside
 
 *A slow, welcoming place for small gatherings.*
 
-Fireside は、地域の団体や趣味のサークルのような小さなグループのための、イベント管理サイトのテンプレートです。メンバー同士がやり取りできる掲示板もあります。火を囲む輪のように、顔の見える人たちが集まる場所をつくります。
+fireside は、地域の団体や趣味のサークルのような小さなグループのための、イベント管理サイトのテンプレートです。メンバー同士がやり取りできる掲示板もあります。火を囲む輪のように、顔の見える人たちが集まる場所をつくります。
 
 - **迎え入れてから仲間になる**：参加したい人がサイトから申し込み、管理者が承認すると、メンバーとしてイベントを見て申し込めるようになります。誰でも入れる場所ではありませんが、新しい人を迎える入口はいつも開いています
 - **急がない**：メールは GitHub Actions がときどきまとめて送ります。毎時 1 回の予定ですが、GitHub が混んでいると数時間あくこともあり、いつ届くかは決まっていません。そのかわり、メール配信のサーバーや有料のサービスは要りません。急ぐときは、管理者が[すぐに送る](#すぐに送る)こともできます
 - **Google アカウントで参加する**：ログインには Google アカウントを使います。参加を申し込む人も、管理者も、Google アカウントが必要です
 
-Fireside は 100% AI made の OSS です。コードも文書も、すべて AI が書いています。
+fireside は 100% AI made の OSS です。コードも文書も、すべて AI が書いています。
 
 サーバーを用意しなくても、GitHub と Firebase の無料枠だけで次のことができます。
 
@@ -163,7 +163,7 @@ GitHub Actions が Firestore を読み書きするための鍵を作ります。
 メールは Gmail から送ります。送信に使う Google アカウントで、次の 2 つを行います。
 
 1. [2 段階認証プロセス](https://myaccount.google.com/signinoptions/twosv)を有効にします。
-2. [アプリパスワード](https://myaccount.google.com/apppasswords)を開き、名前（例：`Fireside`）を入れて作成します。表示された 16 文字のパスワードを控えます。
+2. [アプリパスワード](https://myaccount.google.com/apppasswords)を開き、名前（例：`fireside`）を入れて作成します。表示された 16 文字のパスワードを控えます。
 
 ### 6. GitHub に Secrets と Variables を登録する
 
@@ -382,7 +382,7 @@ GitHub Actions が Firestore を読み書きするための鍵を作ります。
 サイトの URL を SNS やチャットに貼ったときに出る、タイトル・説明・画像を設定できます。
 
 - **タイトルと説明**：**設定** の画面のグループ名と説明を使います。説明は長いと 120 文字で縮めます
-- **画像**：何もしなければ、Fireside の既定の画像（レトロな印刷物風に描いた暖炉と「火を囲む距離で話そう」）を出します。グループの画像に変えるときは、次のどちらかで設定します。両方あるときは Variables の URL を使います
+- **画像**：何もしなければ、fireside の既定の画像（レトロな印刷物風に描いた暖炉と「火を囲む距離で話そう」）を出します。グループの画像に変えるときは、次のどちらかで設定します。両方あるときは Variables の URL を使います
   - リポジトリの `custom/` に `ogp.png`（または `ogp.jpg`）という名前で置きます。GitHub の画面で `custom` フォルダを開き、**Add file** → **Upload files** で追加できます。大きさは 1200×630 ピクセルがおすすめです
   - どこかに置いた画像の URL を、Variables の `OGP_IMAGE_URL` に登録します（`https://` から始まる URL）
 - SNS は画面の JavaScript を動かさずに読むので、OGP は Deploy のときに書き込みます。グループ名や説明を変えたとき、`OGP_IMAGE_URL` を変えたときは、**Actions** → **Deploy** → **Run workflow** を実行してください（`custom/` の画像を push したときは、自動で Deploy が動きます）
@@ -392,7 +392,7 @@ GitHub Actions が Firestore を読み書きするための鍵を作ります。
 
 ## ファビコン
 
-ブラウザのタブや、スマートフォンのホーム画面に追加したときに出るアイコンです。何もしなければ、Fireside の既定のアイコン（カレンダーのアイコン）を出します。
+ブラウザのタブや、スマートフォンのホーム画面に追加したときに出るアイコンです。何もしなければ、fireside の既定のアイコン（カレンダーのアイコン）を出します。
 
 グループのアイコンに変えるときは、リポジトリの `custom/` に次の名前で置きます。push すると Deploy が動いて反映されます。
 
@@ -459,7 +459,7 @@ GitHub の画面だけで済ませたい場合は、README などに 1 行足し
 
 ## 本体を更新する
 
-元のリポジトリの新しい版を取り込みます。Actions の「Update Fireside」が、最新版を取り込む PR を毎週作ります（最初にトークンの登録が必要です）。準備と手順は [UPDATING.md](UPDATING.md) を見てください。
+元のリポジトリの新しい版を取り込みます。Actions の「Update fireside」が、最新版を取り込む PR を毎週作ります（最初にトークンの登録が必要です）。準備と手順は [UPDATING.md](UPDATING.md) を見てください。
 
 ## 旧版（v1）から移る
 
@@ -508,7 +508,7 @@ FIRESTORE_EMULATOR_HOST=127.0.0.1:8180 SITE_URL=https://example.github.io/events
 | `scripts/` | Actions から動かすスクリプト（メールの送信、旧版のデータの削除） |
 | `tests/` | テスト（`unit/` は単体、`rules/` はルール、`notify/` はスクリプト） |
 | `docs/` | 設計（`design.md`）と作業の記録（`progress.md`） |
-| `.github/workflows/` | CI、Deploy、Notify、Update Fireside、Clean up old data |
+| `.github/workflows/` | CI、Deploy、Notify、Update fireside、Clean up old data |
 
 ## ライセンス
 

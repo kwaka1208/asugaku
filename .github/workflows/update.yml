@@ -3,7 +3,7 @@
 # それ以外を元のリポジトリと同じにする。
 # 旧名（EventPost）の Secret・Variable・ファイル（EVENTPOST_UPDATE_TOKEN、.eventpost-keep など）も引き続き読む。
 # 元のリポジトリそのものでは動かない。手順は UPDATING.md を見る。
-name: Update Fireside
+name: Update fireside
 
 on:
   workflow_dispatch:
@@ -108,7 +108,7 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git switch -q -C "$UPDATE_BRANCH"
-          git commit -q -m "Update Fireside to $UPSTREAM@$new_sha"
+          git commit -q -m "Update fireside to $UPSTREAM@$new_sha"
           git push -q -f origin "$UPDATE_BRANCH"
 
           {
@@ -129,7 +129,7 @@ jobs:
           MIGRATING: ${{ steps.update.outputs.migrating }}
         run: |
           set -euo pipefail
-          title="Fireside を更新する（${SHA:0:7}）"
+          title="fireside を更新する（${SHA:0:7}）"
           body=$(cat <<EOF
           元のリポジトリ（$UPSTREAM）の本体を取り込みます。\`custom/\`、\`site/\` と \`.fireside-keep\` に書いたパスは変えていません。
 
