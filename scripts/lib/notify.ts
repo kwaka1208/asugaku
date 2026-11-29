@@ -134,6 +134,11 @@ export async function runNotify(opts: NotifyOptions): Promise<NotifyResult> {
     result.warnings.push('グループがまだ作られていないため、何も送りませんでした');
     return result;
   }
+  // 特権管理者がデータを取り込んでいる間は送らない（取り込み途中のデータに、送ってはいけないメールが混ざらないように）
+  if ((await db.doc('group/import').get()).exists) {
+    result.warnings.push('データの取り込み中のため、何も送りませんでした');
+    return result;
+  }
   const groupName: string = group.get('name');
 
   const members = (await db.collection('members').orderBy('joinedAt').get()).docs;

@@ -35,6 +35,14 @@ service cloud.firestore {
       return /databases/$(database)/documents/events/$(eventId)/registrations/$(uid);
     }
 
+    function importPath() {
+      return /databases/$(database)/documents/group/import;
+    }
+
+    function relinkPath(uid) {
+      return /databases/$(database)/documents/relinks/$(uid);
+    }
+
     function isMember() {
       return signedIn() && exists(memberPath(request.auth.uid));
     }
@@ -49,6 +57,23 @@ service cloud.firestore {
 
     function isOwner() {
       return isMember() && myRole() == 'owner';
+    }
+
+    // 取り込み中（group/import がある）の特権管理者。データを丸ごと置き換えるため、
+    // ほかの項目の確かめをせずに、ほとんどのドキュメントを書き換え・削除できる（例外は各 match に書く）
+    function importing() {
+      return isOwner() && exists(importPath());
+    }
+
+    // 別のサイトから取り込んだデータを、本人が新しい uid に移している（relinks に、元の uid を書いてある）。
+    // relinks を作るときに、元の members が本人のメールアドレスのものかを確かめている
+    function movingFrom(oldUid) {
+      return signedIn() && getAfter(relinkPath(request.auth.uid)).data.oldUid == oldUid;
+    }
+
+    // 移している本人の、元の uid
+    function myOldUid() {
+      return getAfter(relinkPath(request.auth.uid)).data.oldUid;
     }
 
     function text(v, min, max) {
@@ -85,6 +110,9 @@ service cloud.firestore {
           || (request.resource.data.accentColor is string
             && request.resource.data.accentColor.matches('#[0-9a-f]{6}')));
 
+      // 取り込み：ファイルの内容で置き換える。特権管理者（ownerUid）は取り込んだ人のまま
+      allow update: if importing() && request.resource.data.ownerUid == request.auth.uid;
+
       allow delete: if false;
 
       function validGroup(d) {
@@ -95,12 +123,81 @@ service cloud.firestore {
     }
 
     // ------------------------------------------------------------------
+    // group/import：データの取り込み中の印。特権管理者が取り込みの最初に作り、終わったら消す。
+    // これがある間は、特権管理者がデータを丸ごと置き換えられ（importing()）、毎時の Actions はメールを送らない
+    // ------------------------------------------------------------------
+    match /group/import {
+      allow read: if isOwner();
+
+      allow create: if isOwner()
+        && exactKeys(request.resource.data, ['uid', 'startedAt'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.startedAt == request.time;
+
+      allow update: if false;
+
+      allow delete: if isOwner();
+    }
+
+    // ------------------------------------------------------------------
+    // relinks/{uid}：別のサイトから取り込んだデータを、新しい uid に移した記録（ドキュメント ID は新しい uid）。
+    // サイトが変わると、同じ Google アカウントでも uid が変わる。初めてログインしたときに、
+    // メールアドレスが同じ元の members を見つけ、この記録と同じ書き込みで新しい uid に移す
+    // ------------------------------------------------------------------
+    match /relinks/{uid} {
+      allow read: if (signedIn() && request.auth.uid == uid) || isAdmin();
+
+      // まだメンバーでない本人が、自分のメールアドレスの members（元の uid）を、同じ書き込みで新しい uid に移す
+      allow create: if verified()
+        && request.auth.uid == uid
+        && exactKeys(request.resource.data, ['uid', 'oldUid', 'email', 'createdAt'])
+        && request.resource.data.uid == uid
+        && request.resource.data.oldUid is string
+        && request.resource.data.oldUid != uid
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.createdAt == request.time
+        && !exists(memberPath(uid))
+        && get(memberPath(request.resource.data.oldUid)).data.email == request.auth.token.email
+        && existsAfter(memberPath(uid))
+        && !existsAfter(memberPath(request.resource.data.oldUid));
+
+      // 申込や掲示板の書き込みも移し終えたら、その日時を書く
+      allow update: if signedIn()
+        && request.auth.uid == uid
+        && !('completedAt' in resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['completedAt'])
+        && request.resource.data.completedAt == request.time;
+
+      allow delete: if importing();
+    }
+
+    // ------------------------------------------------------------------
     // members/{uid}：グループのメンバー（ドキュメント ID は uid）
     // ------------------------------------------------------------------
     match /members/{uid} {
-      allow read: if (signedIn() && request.auth.uid == uid) || isAdmin();
+      // 本人と管理者。別のサイトから取り込んだ自分の members（元の uid）は、メールアドレスで探して読める
+      allow read: if (signedIn() && request.auth.uid == uid) || isAdmin()
+        || (verified() && resource.data.email == request.auth.token.email);
 
-      allow create: if isCreatingOwner(uid) || isApproving(uid);
+      allow create: if isCreatingOwner(uid) || isApproving(uid) || isMovingIn(uid);
+
+      // 取り込み：特権管理者は取り込んだ人だけ。ほかの人を特権管理者にはできない。取り込んだ人は消せない
+      allow create, update: if importing()
+        && (uid == request.auth.uid
+          ? request.resource.data.role == 'owner' && request.resource.data.uid == uid
+          : request.resource.data.role in ['admin', 'member']);
+      allow delete: if importing() && uid != request.auth.uid;
+
+      // 新しい uid に移す（relinks と同じ書き込み）。元の members の内容を、uid だけを変えて写し、元は消す
+      function isMovingIn(uid) {
+        let old = get(memberPath(myOldUid())).data;
+        return signedIn()
+          && request.auth.uid == uid
+          && old.role != 'owner'
+          && request.resource.data.diff(old).affectedKeys().hasOnly(['uid'])
+          && request.resource.data.uid == uid;
+      }
+      allow delete: if movingFrom(uid) && existsAfter(memberPath(request.auth.uid));
 
       allow update: if isChangingRole() || isEditingOwnProfile(uid) || isEditingTags();
 
@@ -181,7 +278,15 @@ service cloud.firestore {
     // 自己紹介、URL）だけをここに置く。ニックネームは、書いた後の members と同じでなければならない
     // ------------------------------------------------------------------
     match /directory/{uid} {
-      allow read: if isMember();
+      // 新しい uid に移す前の本人も、元の uid の分を読める（移すときに写すため）
+      allow read: if isMember()
+        || (verified() && get(memberPath(uid)).data.email == request.auth.token.email);
+
+      // 取り込み
+      allow write: if importing();
+
+      // 新しい uid に移したあと、元の uid の分を消す。新しい uid の分は、本人の書き込みとして作る
+      allow delete: if movingFrom(uid) && !existsAfter(memberPath(uid));
 
       // 本人が自己紹介と URL を書く。グループの作成、名前の変更と同時にも書く
       allow create, update: if signedIn()
@@ -232,6 +337,9 @@ service cloud.firestore {
       // 内容を変えたいときは取り下げて申し込み直す
       allow update: if false;
 
+      // 取り込み
+      allow write: if importing();
+
       // 本人の取り下げと、管理者の削除（承認時の削除も含む）
       allow delete: if (signedIn() && request.auth.uid == uid) || isAdmin();
 
@@ -269,6 +377,9 @@ service cloud.firestore {
       // 内容は変えられない。直したいときは、送信前に削除して書き直す
       allow update: if false;
 
+      // 取り込み
+      allow write: if importing();
+
       // 送信前（status が pending で、まだ誰にも届けていない）だけ削除できる
       allow delete: if isAdmin()
         && resource.data.status == 'pending'
@@ -286,6 +397,9 @@ service cloud.firestore {
 
       // 内容は変えられない
       allow update: if false;
+
+      // 取り込み
+      allow write: if importing();
 
       // 管理者が、対応を終えたものなどを削除する
       allow delete: if isAdmin();
@@ -334,6 +448,15 @@ service cloud.firestore {
       // 立てた人と管理者。返信は、画面が先に 1 件ずつ消してから話題を消す
       allow delete: if isMember() && (resource.data.uid == request.auth.uid || isAdmin());
 
+      // 取り込み
+      allow write: if importing();
+
+      // 新しい uid に移したメンバーが、自分が立てた話題の uid を移す
+      allow update: if isMember()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['uid'])
+        && resource.data.uid == myOldUid()
+        && request.resource.data.uid == request.auth.uid;
+
       function replyPath(topicId, replyId) {
         return /databases/$(database)/documents/topics/$(topicId)/replies/$(replyId);
       }
@@ -356,6 +479,15 @@ service cloud.firestore {
 
         // 内容は変えられない。直したいときは、消して書き直す
         allow update: if false;
+
+        // 取り込み
+        allow write: if importing();
+
+        // 新しい uid に移したメンバーが、自分の返信の uid を移す
+        allow update: if isMember()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['uid'])
+          && resource.data.uid == myOldUid()
+          && request.resource.data.uid == request.auth.uid;
 
         // 書いた人、管理者、話題を立てた人（話題を消すとき）
         allow delete: if isMember()
@@ -385,6 +517,9 @@ service cloud.firestore {
 
       // 申込がないイベントだけ削除できる。申込があるときは下書きに戻す
       allow delete: if isAdmin() && resource.data.registrationCount == 0;
+
+      // 取り込み
+      allow write: if importing();
 
       // 管理者の編集。申込数と作成日時は変えられない。定員は今の申込数より少なくできない。
       // Actions（Admin SDK）がメールの送信日時などを書き足しても編集できるよう、変える項目だけを確かめる
@@ -449,6 +584,9 @@ service cloud.firestore {
           && text(request.resource.data.access, 1, 1000);
 
         allow delete: if isAdmin();
+
+        // 取り込み
+        allow write: if importing();
       }
 
       // ----------------------------------------------------------------
@@ -478,6 +616,19 @@ service cloud.firestore {
           && request.resource.data.realName == getAfter(memberPath(uid)).data.realName
           && request.resource.data.nickname == getAfter(memberPath(uid)).data.nickname;
 
+        // 取り込み
+        allow write: if importing();
+
+        // 新しい uid に移したメンバーが、元の uid の申込を、uid だけを変えて写す（申込数は変わらない）。
+        // 写したあと、同じ書き込みで元の申込を消す。開始後のイベントの申込（参加の記録）も移す
+        allow create: if signedIn()
+          && request.auth.uid == uid
+          && exists(registrationPath(eventId, myOldUid()))
+          && !existsAfter(registrationPath(eventId, myOldUid()))
+          && request.resource.data.diff(get(registrationPath(eventId, myOldUid())).data).affectedKeys().hasOnly(['uid'])
+          && request.resource.data.uid == uid;
+        allow delete: if movingFrom(uid) && existsAfter(registrationPath(eventId, request.auth.uid));
+
         // 本人のキャンセル。開始日時まで。申込数の -1 と同時に書く
         allow delete: if signedIn()
           && request.auth.uid == uid
@@ -503,6 +654,15 @@ service cloud.firestore {
     // ------------------------------------------------------------------
     match /{path=**}/registrations/{uid} {
       allow read: if signedIn() && resource.data.uid == request.auth.uid;
+      // 新しい uid に移したメンバーが、元の uid の申込を探す
+      allow read: if signedIn() && resource.data.uid == get(relinkPath(request.auth.uid)).data.oldUid;
+    }
+
+    // ------------------------------------------------------------------
+    // replies の collectionGroup 検索：新しい uid に移したメンバーが、元の uid の返信を探す
+    // ------------------------------------------------------------------
+    match /{path=**}/replies/{replyId} {
+      allow read: if isMember();
     }
   }
 }

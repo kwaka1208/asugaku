@@ -2,3 +2,4 @@
 export const membersKey = ['admin', 'members'] as const;
 export const mailsKey = ['admin', 'mails'] as const;
 export const inquiriesKey = ['admin', 'inquiries'] as const;
+export const importingKey = ['admin', 'importing'] as const;

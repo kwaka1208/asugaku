@@ -1,7 +1,9 @@
 // 設定（管理者）。
 // グループ名、説明、トップページに出す管理者の名前を変えられるのは、特権管理者だけ。
-// 配色（テーマカラー）は、管理者なら誰でも変えられる
+// 配色（テーマカラー）は、管理者なら誰でも変えられる。
+// データの書き出しと取り込み（/admin/data）への入り口は、特権管理者にだけ出す
 import { useId, useState, type CSSProperties, type FormEvent } from 'react';
+import { Link } from 'react-router';
 import { useAdminMember } from '@/components/RequireAdmin';
 import { LoadError, Loading } from '@/components/Status';
 import { TextField } from '@/components/TextField';
@@ -22,7 +24,25 @@ export function SettingsPage() {
       <h1>設定</h1>
       {me.role === 'owner' ? <SettingsForm group={group} /> : <GroupSummary group={group} />}
       <AccentSettings group={group} />
+      {me.role === 'owner' && <DataLink />}
     </main>
+  );
+}
+
+/** データの書き出しと取り込みへの入り口（特権管理者だけ） */
+function DataLink() {
+  return (
+    <section className="card" aria-labelledby="settings-data">
+      <h2 id="settings-data" className="card-title">
+        データの書き出しと取り込み
+      </h2>
+      <p className="help">
+        サイトのデータをすべてファイルに保存したり、保存したファイルから戻したりします。別のサイトへの引っ越しにも使えます。
+      </p>
+      <Link to="/admin/data" className="button-secondary">
+        書き出し・取り込みの画面へ
+      </Link>
+    </section>
   );
 }
 
