@@ -99,6 +99,22 @@ describe('グループがないとき', () => {
   });
 });
 
+describe('データの取り込み中', () => {
+  it('何も送らず、注意を返す。取り込みが終われば送る', async () => {
+    await addMember('alice', 'member');
+    await db.doc('group/import').set({ uid: 'owner', startedAt: nextTime() });
+    const { sent, send } = sender();
+    const result = await run({ send });
+    expect(sent).toEqual([]);
+    expect(result.warnings).toEqual(['データの取り込み中のため、何も送りませんでした']);
+    expect((await data('members/alice'))?.welcomedAt).toBeUndefined();
+
+    await db.doc('group/import').delete();
+    await run({ send });
+    expect(sent.map((s) => s.to.email)).toEqual(['alice@example.org']);
+  });
+});
+
 describe('申し込みの通知', () => {
   it('新しい申し込みをまとめて、管理者全員に 1 通ずつ送り、次の回では送らない', async () => {
     await addMember('alice', 'member', { welcomedAt: nextTime() });
