@@ -122,6 +122,7 @@ export function Layout() {
               <NavLink to="/members">メンバー</NavLink>
               <NavLink to="/me">マイページ</NavLink>
               {!isAdmin && <NavLink to="/contact">問い合わせ</NavLink>}
+              <NavLink to="/help">ヘルプ</NavLink>
             </div>
             {/* 管理者のメニューは、1 行目のメンバーのメニューと分けて、2 行目（ドロワーでは下の段）にまとめる */}
             {isAdmin && (
@@ -135,6 +136,7 @@ export function Layout() {
                 <NavLink to="/admin/mails">メール</NavLink>
                 <NavLink to="/admin/inquiries">問い合わせ</NavLink>
                 <NavLink to="/admin/settings">設定</NavLink>
+                <NavLink to="/admin/help">管理者ヘルプ</NavLink>
               </div>
             )}
             {drawer && (
@@ -154,6 +156,11 @@ export function Layout() {
       <footer className="site-footer">
         <div className="inner">
           {groupName && <div>© {groupName}</div>}
+          {/* ヘルプは、ログインする前（参加を申し込む前）の人にも見せる */}
+          <div className="footer-links">
+            <Link to="/help">ヘルプ</Link>
+            {isAdmin && <Link to="/admin/help">管理者向けのヘルプ</Link>}
+          </div>
           <div className="powered">
             Powered by <a href={FIRESIDE_URL}>fireside</a>
           </div>
