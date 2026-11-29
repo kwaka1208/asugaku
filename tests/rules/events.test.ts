@@ -22,6 +22,7 @@ import {
   createEvent,
   deleteEvent,
   getEvent,
+  getOnlineAccess,
   listAllEvents,
   listPublishedEvents,
   updateEvent,
@@ -59,6 +60,8 @@ const INPUT: EventInput = {
   deadlineAt: new Date(base - DAY),
   venue: '奈良市中部公民館',
   address: '奈良県奈良市三条本町',
+  online: false,
+  onlineAccess: '',
   capacity: 10,
   published: true,
 };
@@ -123,6 +126,7 @@ function rawCreate(db: Firestore, data: Record<string, unknown>) {
     deadlineAt: Timestamp.fromDate(INPUT.deadlineAt!),
     venue: INPUT.venue,
     address: INPUT.address,
+    online: false,
     capacity: INPUT.capacity,
     published: true,
     registrationCount: 0,
@@ -336,5 +340,141 @@ describe('削除', () => {
   it('参加者は削除できない', async () => {
     await seedEvent('empty');
     await assertFails(deleteEvent(userDb('alice'), 'empty'));
+  });
+});
+
+// ---------------------------------------------------------------------------
+// オンラインと接続先（events/{id}/private/online）
+// ---------------------------------------------------------------------------
+
+describe('オンラインと接続先', () => {
+  const ONLINE: EventInput = { ...INPUT, online: true, venue: '', address: '', onlineAccess: 'https://meet.example.com/abc' };
+
+  async function seedRegistration(eventId: string, uid: string) {
+    await seed((db) =>
+      setDoc(doc(db, 'events', eventId, 'registrations', uid), {
+        uid,
+        realName: `${uid} 本名`,
+        nickname: uid,
+        email: `${uid}@example.com`,
+        createdAt: Timestamp.now(),
+      }),
+    );
+  }
+
+  async function storedAccess(eventId: string): Promise<string | null> {
+    let access: string | null = null;
+    await seed(async (db) => {
+      const snap = await getDoc(doc(db, 'events', eventId, 'private', 'online'));
+      access = snap.exists() ? (snap.get('access') as string) : null;
+    });
+    return access;
+  }
+
+  it('オンラインで作ると、会場は「オンライン」、住所は空になり、接続先は別に保存する', async () => {
+    const id = await assertSucceeds(createEvent(userDb('admin'), ONLINE));
+    const event = await getEvent(userDb('admin'), id);
+    expect(event?.online).toBe(true);
+    expect(event?.venue).toBe('オンライン');
+    expect(event?.address).toBe('');
+    expect(event).not.toHaveProperty('onlineAccess');
+    expect(await storedAccess(id)).toBe(ONLINE.onlineAccess);
+  });
+
+  it('接続先が空なら、オンラインでも接続先は保存しない', async () => {
+    const id = await assertSucceeds(createEvent(userDb('admin'), { ...ONLINE, onlineAccess: '' }));
+    expect(await storedAccess(id)).toBeNull();
+  });
+
+  it('オンラインなのに会場を「オンライン」以外にしたり、住所を入れたりはできない', async () => {
+    await assertFails(rawCreate(userDb('admin'), { online: true }));
+    await assertFails(rawCreate(userDb('admin'), { online: true, venue: 'オンライン', address: '奈良' }));
+    await assertSucceeds(rawCreate(userDb('admin'), { online: true, venue: 'オンライン', address: '' }));
+  });
+
+  it('online を入れずには作成できない', async () => {
+    await assertFails(
+      setDoc(doc(collection(userDb('admin'), 'events')), {
+        title: INPUT.title,
+        body: INPUT.body,
+        startAt: Timestamp.fromDate(INPUT.startAt),
+        endAt: Timestamp.fromDate(INPUT.endAt),
+        deadlineAt: Timestamp.fromDate(INPUT.deadlineAt!),
+        venue: INPUT.venue,
+        address: INPUT.address,
+        capacity: INPUT.capacity,
+        published: true,
+        registrationCount: 0,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  it('online がない古いイベントも、編集してオンラインにできる。会場に戻すと接続先は消える', async () => {
+    await seedEvent('old');
+    await assertSucceeds(updateEvent(userDb('admin'), 'old', ONLINE));
+    expect(await storedAccess('old')).toBe(ONLINE.onlineAccess);
+    await assertSucceeds(updateEvent(userDb('admin'), 'old', INPUT));
+    const event = await getEvent(userDb('admin'), 'old');
+    expect(event?.online).toBe(false);
+    expect(event?.venue).toBe(INPUT.venue);
+    expect(await storedAccess('old')).toBeNull();
+  });
+
+  it('online がない古いイベントは、会場で開くものとして読める', async () => {
+    await seedEvent('old');
+    expect((await getEvent(userDb('alice'), 'old'))?.online).toBe(false);
+  });
+
+  describe('接続先の読み取り', () => {
+    beforeEach(async () => {
+      await createEventWithId('on');
+      await seedRegistration('on', 'alice');
+      await seedMember('bob', 'member');
+    });
+
+    async function createEventWithId(id: string) {
+      await seedEvent(id, { online: true, venue: 'オンライン', address: '' });
+      await seed((db) => setDoc(doc(db, 'events', id, 'private', 'online'), { access: 'https://meet.example.com/abc' }));
+    }
+
+    it('申し込んだ人は読める', async () => {
+      expect(await assertSucceeds(getOnlineAccess(userDb('alice'), 'on'))).toBe('https://meet.example.com/abc');
+    });
+
+    it('申し込んでいないメンバー、メンバーでない人、ログインしていない人は読めない', async () => {
+      await assertFails(getOnlineAccess(userDb('bob'), 'on'));
+      await assertFails(getOnlineAccess(userDb('stranger'), 'on'));
+      await assertFails(getOnlineAccess(guestDb(), 'on'));
+    });
+
+    it('管理者は申し込んでいなくても読める', async () => {
+      await assertSucceeds(getOnlineAccess(userDb('admin'), 'on'));
+      await assertSucceeds(getOnlineAccess(userDb('owner'), 'on'));
+    });
+
+    it('まだ接続先がなければ、空文字になる', async () => {
+      await seedEvent('tbd', { online: true, venue: 'オンライン', address: '' });
+      await seedRegistration('tbd', 'alice');
+      expect(await assertSucceeds(getOnlineAccess(userDb('alice'), 'tbd'))).toBe('');
+    });
+  });
+
+  it('接続先を書けるのは管理者だけ。項目と文字数も確かめる', async () => {
+    await seedEvent('on', { online: true, venue: 'オンライン', address: '' });
+    await seedRegistration('on', 'alice');
+    const ref = (db: Firestore) => doc(db, 'events', 'on', 'private', 'online');
+    await assertFails(setDoc(ref(userDb('alice')), { access: 'https://evil.example.com' }));
+    await assertSucceeds(setDoc(ref(userDb('admin')), { access: 'あ'.repeat(1000) }));
+    await assertFails(setDoc(ref(userDb('admin')), { access: 'あ'.repeat(1001) }));
+    await assertFails(setDoc(ref(userDb('admin')), { access: '' }));
+    await assertFails(setDoc(ref(userDb('admin')), { access: 'x', extra: 1 }));
+  });
+
+  it('イベントを削除すると、接続先も消える', async () => {
+    const id = await createEvent(userDb('admin'), ONLINE);
+    await assertSucceeds(deleteEvent(userDb('admin'), id));
+    expect(await storedAccess(id)).toBeNull();
   });
 });

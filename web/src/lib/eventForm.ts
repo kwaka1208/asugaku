@@ -1,7 +1,7 @@
 // イベントの入力フォームの値（文字列）と、保存する値（EventInput）の変換・検証。
 // 画面から切り離して、単体テスト（tests/unit/eventForm.test.ts）で確かめる。
 // 日時は <input type="datetime-local"> の形（YYYY-MM-DDTHH:mm、ブラウザの時刻）で扱う。
-import type { EventDoc, EventInput } from './events';
+import { ONLINE_VENUE, type EventDoc, type EventInput } from './events';
 import { LIMITS } from './limits';
 
 export interface EventFormValues {
@@ -13,6 +13,10 @@ export interface EventFormValues {
   deadlineAt: string;
   venue: string;
   address: string;
+  /** オンラインのときは、会場と住所を使わず、接続先を入れる */
+  online: boolean;
+  /** 空なら未定 */
+  onlineAccess: string;
   /** 空なら定員なし */
   capacity: string;
   published: boolean;
@@ -26,6 +30,8 @@ export const emptyEventForm: EventFormValues = {
   deadlineAt: '',
   venue: '',
   address: '',
+  online: false,
+  onlineAccess: '',
   capacity: '',
   published: false,
 };
@@ -48,8 +54,12 @@ export function fromLocalInput(value: string): Date | null {
   return date;
 }
 
-/** 保存されたイベントを、編集フォームの値にする。締切が開始日時と同じなら、締切は空にする */
-export function eventToForm(event: EventDoc): EventFormValues {
+/**
+ * 保存されたイベントを、編集フォームの値にする。締切が開始日時と同じなら、締切は空にする。
+ * 接続先はイベントとは別のドキュメントにあるので、読んだものを渡す。
+ * オンラインのイベントの会場（「オンライン」）は、会場に戻したときに残らないよう空にする
+ */
+export function eventToForm(event: EventDoc, onlineAccess = ''): EventFormValues {
   const start = event.startAt.toDate();
   const deadline = event.deadlineAt.toDate();
   return {
@@ -58,8 +68,10 @@ export function eventToForm(event: EventDoc): EventFormValues {
     startAt: toLocalInput(start),
     endAt: toLocalInput(event.endAt.toDate()),
     deadlineAt: deadline.getTime() === start.getTime() ? '' : toLocalInput(deadline),
-    venue: event.venue,
-    address: event.address,
+    venue: event.online ? '' : event.venue,
+    address: event.online ? '' : event.address,
+    online: event.online,
+    onlineAccess,
     capacity: event.capacity === null ? '' : String(event.capacity),
     published: event.published,
   };
@@ -75,8 +87,11 @@ export function formToInput(values: EventFormValues, registrationCount = 0): Eve
   const errors: string[] = [];
   const title = values.title.trim();
   const body = values.body.trim();
-  const venue = values.venue.trim();
-  const address = values.address.trim();
+  const online = values.online;
+  // オンラインのときは、会場は「オンライン」に決まり、住所は使わない
+  const venue = online ? ONLINE_VENUE : values.venue.trim();
+  const address = online ? '' : values.address.trim();
+  const onlineAccess = online ? values.onlineAccess.trim() : '';
 
   if (!title) errors.push('タイトルを入力してください。');
   if (!venue) errors.push('会場を入力してください。');
@@ -84,6 +99,9 @@ export function formToInput(values: EventFormValues, registrationCount = 0): Eve
   if (body.length > LIMITS.eventBody) errors.push(`本文は ${LIMITS.eventBody} 文字以内にしてください。`);
   if (venue.length > LIMITS.eventVenue) errors.push(`会場は ${LIMITS.eventVenue} 文字以内にしてください。`);
   if (address.length > LIMITS.eventAddress) errors.push(`住所は ${LIMITS.eventAddress} 文字以内にしてください。`);
+  if (onlineAccess.length > LIMITS.eventOnlineAccess) {
+    errors.push(`接続先は ${LIMITS.eventOnlineAccess} 文字以内にしてください。`);
+  }
 
   const startAt = fromLocalInput(values.startAt);
   const endAt = fromLocalInput(values.endAt);
@@ -108,6 +126,18 @@ export function formToInput(values: EventFormValues, registrationCount = 0): Eve
   if (errors.length > 0 || !startAt || !endAt) return { ok: false, errors };
   return {
     ok: true,
-    input: { title, body, startAt, endAt, deadlineAt, venue, address, capacity, published: values.published },
+    input: {
+      title,
+      body,
+      startAt,
+      endAt,
+      deadlineAt,
+      venue,
+      address,
+      online,
+      onlineAccess,
+      capacity,
+      published: values.published,
+    },
   };
 }

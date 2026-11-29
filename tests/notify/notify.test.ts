@@ -249,6 +249,27 @@ describe('受付メールとリマインド', () => {
     expect(again.sent).toEqual([]);
   });
 
+  it('オンラインのイベントは、受付メールとリマインドに接続先を載せる', async () => {
+    await addEvent('on', { online: true, venue: 'オンライン' });
+    await db.doc('events/on/private/online').set({ access: 'https://meet.example.com/abc\nパスコード：1234' });
+    await addRegistration('on', 'a');
+    const { sent, send } = sender();
+    await run({ send, now: remindTime, reminderHour: 18 });
+    expect(sent.map((s) => s.mail.subject)).toEqual([
+      '【テストの会】お申し込みを受け付けました：on のイベント',
+      '【テストの会】明日開催：on のイベント',
+    ]);
+    for (const s of sent) expect(s.mail.text).toContain('接続先：\nhttps://meet.example.com/abc\nパスコード：1234');
+  });
+
+  it('オンラインで接続先がまだなければ、決まりしだいページに出すと伝える', async () => {
+    await addEvent('tbd', { online: true, venue: 'オンライン' });
+    await addRegistration('tbd', 'a');
+    const { sent, send } = sender();
+    await run({ send, now: before });
+    expect(sent[0].mail.text).toContain('接続先：決まりしだい、イベントのページに表示します。');
+  });
+
   it('前日の指定の時刻を過ぎたら、リマインドを送って記録する', async () => {
     await addEvent('ev1');
     await addRegistration('ev1', 'a', { confirmedAt: nextTime() });

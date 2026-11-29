@@ -104,11 +104,13 @@ function printSamples(result: NotifyResult, groupName: string, siteUrl: string) 
     samples.push({ kind: 'applications' as const, mail: applicationsMail(groupName, siteUrl, applicants) });
   }
   if (kinds.has('welcome')) samples.push({ kind: 'welcome' as const, mail: welcomeMail(groupName, siteUrl, '〇〇') });
-  // 受付メールとリマインドは、送る予定の最初のイベントで見本を作る（イベントの内容は公開の情報なので出してよい）
+  // 受付メールとリマインドは、送る予定の最初のイベントで見本を作る（イベントの内容は公開の情報なので出してよい）。
+  // ただし、オンラインの接続先は申し込んだ人だけのものなので、ログには出さない
   for (const kind of ['confirmation', 'reminder'] as const) {
     const first = result.sent.find((d) => d.kind === kind);
-    const event = first?.eventId ? result.events.get(first.eventId) : undefined;
-    if (!event) continue;
+    const found = first?.eventId ? result.events.get(first.eventId) : undefined;
+    if (!found) continue;
+    const event = found.onlineAccess ? { ...found, onlineAccess: '（接続先。ログには出しません）' } : found;
     const mail = (kind === 'confirmation' ? confirmationMail : reminderMail)(groupName, siteUrl, event, '〇〇');
     samples.push({ kind, mail });
   }

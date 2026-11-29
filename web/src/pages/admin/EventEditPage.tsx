@@ -9,7 +9,16 @@ import { TextField } from '@/components/TextField';
 import { announcementMail, announcementRecipients, eventPageUrl } from '@/lib/announce';
 import { isPermissionDenied } from '@/lib/errors';
 import { emptyEventForm, eventToForm, formToInput, type EventFormValues } from '@/lib/eventForm';
-import { createEvent, deleteEvent, getEvent, updateEvent, type EventDoc, type EventInput } from '@/lib/events';
+import {
+  ONLINE_VENUE,
+  createEvent,
+  deleteEvent,
+  getEvent,
+  getOnlineAccess,
+  updateEvent,
+  type EventDoc,
+  type EventInput,
+} from '@/lib/events';
 import { db } from '@/lib/firebase';
 import { LIMITS } from '@/lib/limits';
 import { createMail, recipientOf } from '@/lib/mails';
@@ -25,9 +34,15 @@ export function EventNewPage() {
 export function EventEditPage() {
   const { id = '' } = useParams();
   const event = useQuery({ queryKey: [...adminEventsKey, id], queryFn: () => getEvent(db, id) });
+  // 接続先は、イベントとは別のドキュメントにある（申し込んだ人と管理者だけが読める）
+  const onlineAccess = useQuery({
+    queryKey: [...adminEventsKey, id, 'online'],
+    queryFn: () => getOnlineAccess(db, id),
+    enabled: !!event.data?.online,
+  });
 
-  if (event.isPending) return <Loading />;
-  if (event.isError) return <LoadError />;
+  if (event.isPending || (event.data?.online && onlineAccess.isPending)) return <Loading />;
+  if (event.isError || onlineAccess.isError) return <LoadError />;
   if (!event.data) {
     return (
       <main className="main">
@@ -42,14 +57,16 @@ export function EventEditPage() {
     );
   }
   // 読み直したときにフォームを作り直すよう、更新日時を key にする
-  return <EventForm key={event.data.updatedAt?.toMillis() ?? 0} event={event.data} />;
+  return (
+    <EventForm key={event.data.updatedAt?.toMillis() ?? 0} event={event.data} onlineAccess={onlineAccess.data ?? ''} />
+  );
 }
 
-function EventForm({ event }: { event: EventDoc | null }) {
+function EventForm({ event, onlineAccess = '' }: { event: EventDoc | null; onlineAccess?: string }) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const me = useAdminMember();
-  const [values, setValues] = useState<EventFormValues>(event ? eventToForm(event) : emptyEventForm);
+  const [values, setValues] = useState<EventFormValues>(event ? eventToForm(event, onlineAccess) : emptyEventForm);
   const [errors, setErrors] = useState<string[]>([]);
   const formId = useId();
   // 保存したら、メンバー全員にお知らせのメールを作る（公開するときだけ選べる。うっかり送らないよう、最初は外しておく）
@@ -125,13 +142,35 @@ function EventForm({ event }: { event: EventDoc | null }) {
           onChange={set('deadlineAt')}
           help="空にすると、開始日時が締切になります。"
         />
-        <TextField label="会場" value={values.venue} onChange={set('venue')} maxLength={LIMITS.eventVenue} required />
+        <label className="checkbox">
+          <input type="checkbox" checked={values.online} onChange={(e) => set('online')(e.target.checked)} />
+          <span>オンラインで開く</span>
+        </label>
+        <TextField
+          label="会場"
+          value={values.online ? ONLINE_VENUE : values.venue}
+          onChange={set('venue')}
+          maxLength={LIMITS.eventVenue}
+          required={!values.online}
+          disabled={values.online}
+        />
         <TextField
           label="住所"
-          value={values.address}
+          value={values.online ? '' : values.address}
           onChange={set('address')}
           maxLength={LIMITS.eventAddress}
+          disabled={values.online}
           help="地図を開くときなどに使います。"
+        />
+        <TextField
+          label="接続先"
+          value={values.online ? values.onlineAccess : ''}
+          onChange={set('onlineAccess')}
+          maxLength={LIMITS.eventOnlineAccess}
+          disabled={!values.online}
+          multiline
+          rows={3}
+          help="オンラインのときに入れます。URL やミーティング ID、パスコードなど。申し込んだ人だけに表示し、受付とリマインドのメールにも載せます。決まっていなければ空のままでかまいません。"
         />
         <CapacityField value={values.capacity} onChange={set('capacity')} />
         <TextField
@@ -156,7 +195,7 @@ function EventForm({ event }: { event: EventDoc | null }) {
           />
           <span>
             保存したら、メンバー全員にこのイベントをメールで知らせる（日時・会場・ページの URL
-            を、次の毎時の送信で送ります。送る前なら「メール」の画面から取りやめられます）
+            を、次の毎時の送信で送ります。接続先は載せません。送る前なら「メール」の画面から取りやめられます）
           </span>
         </label>
 

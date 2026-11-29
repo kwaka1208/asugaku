@@ -13,6 +13,7 @@ const ev = (id: string, start: string, end: string): EventDoc => ({
   deadlineAt: Timestamp.fromDate(at(start)),
   venue: '',
   address: '',
+  online: false,
   capacity: null,
   published: true,
   registrationCount: 0,
