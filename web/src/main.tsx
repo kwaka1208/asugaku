@@ -18,6 +18,8 @@ applyCachedAccent();
 const page = <K extends string>(load: () => Promise<Record<K, ComponentType>>, name: K) =>
   lazy(() => load().then((m) => ({ default: m[name] })));
 const AdminEventsPage = page(() => import('@/pages/admin/AdminEventsPage'), 'AdminEventsPage');
+const AdminHelpPage = page(() => import('@/pages/admin/AdminHelpPage'), 'AdminHelpPage');
+const HelpPage = page(() => import('@/pages/HelpPage'), 'HelpPage');
 const DataPage = page(() => import('@/pages/admin/DataPage'), 'DataPage');
 const ApplicationsPage = page(() => import('@/pages/admin/ApplicationsPage'), 'ApplicationsPage');
 const InquiriesPage = page(() => import('@/pages/admin/InquiriesPage'), 'InquiriesPage');
@@ -55,6 +57,7 @@ const router = createBrowserRouter(
         { path: '/', element: <TopPage /> },
         { path: '/setup', element: <SetupPage /> },
         { path: '/join', element: <JoinPage /> },
+        { path: '/help', element: <HelpPage /> },
         {
           element: <RequireMember />,
           children: [
@@ -82,6 +85,7 @@ const router = createBrowserRouter(
             { path: '/admin/inquiries', element: <InquiriesPage /> },
             { path: '/admin/settings', element: <SettingsPage /> },
             { path: '/admin/data', element: <DataPage /> },
+            { path: '/admin/help', element: <AdminHelpPage /> },
           ],
         },
         { path: '*', element: <NotFoundPage /> },
