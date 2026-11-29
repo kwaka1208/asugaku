@@ -1,5 +1,5 @@
 // マイページ（メンバー）。自分の情報と、申し込んだイベント（これから・参加した）を表示する。
-// 自分の本名とニックネームの変更、メンバー一覧に出す自己紹介と URL の編集、退会もここで行う。キャンセルはイベントの詳細画面で行う
+// 「あなたの情報」で、本名とニックネーム、メンバー一覧に出す画像・自己紹介・URL をまとめて編集する。退会もここで行う。キャンセルはイベントの詳細画面で行う
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
@@ -86,26 +86,45 @@ export function MyPage() {
 
       <Profile me={me} syncEventIds={syncEventIds} />
 
-      <Introduction me={me} />
-
       <Withdraw me={me} targets={cancelTargets} cancelTitles={cancelTitles} />
     </main>
   );
 }
 
-/** あなたの情報。「変更する」で本名とニックネームを編集する */
+/**
+ * あなたの情報。本名、ニックネーム、メンバー一覧に出す画像・自己紹介・URL をまとめて見せ、「変更する」でまとめて編集する
+ */
 function Profile({ me, syncEventIds }: { me: Member; syncEventIds: string[] }) {
+  const entry = useQuery({ queryKey: directoryKeys.entry(me.uid), queryFn: () => getDirectoryEntry(db, me.uid) });
   const [editing, setEditing] = useState(false);
   const [saved, setSaved] = useState(false);
+  const sectionRef = useRef<HTMLElement>(null);
+  const { hash } = useLocation();
+
+  // メンバー一覧の「自分の自己紹介を書く」から来たときは、この欄までスクロールする（#my-intro は前の名前）
+  useEffect(() => {
+    if (hash === '#my-profile' || hash === '#my-intro') sectionRef.current?.scrollIntoView();
+  }, [hash]);
+
+  const intro = {
+    bio: entry.data?.bio ?? '',
+    url: entry.data?.url ?? '',
+    photo: entry.data?.photo ?? '',
+  };
 
   return (
-    <section className="card" aria-labelledby="my-profile">
-      <h2 id="my-profile" className="card-title">
+    <section className="card" id="my-profile" ref={sectionRef} aria-labelledby="my-profile-title">
+      <h2 id="my-profile-title" className="card-title">
         あなたの情報
       </h2>
-      {editing ? (
+      {entry.isPending ? (
+        <Loading />
+      ) : entry.isError ? (
+        <LoadError />
+      ) : editing ? (
         <ProfileForm
           me={me}
+          intro={intro}
           syncEventIds={syncEventIds}
           onDone={(changed) => {
             setEditing(false);
@@ -119,11 +138,16 @@ function Profile({ me, syncEventIds }: { me: Member; syncEventIds: string[] }) {
               変更しました。
             </p>
           )}
+          <Avatar nickname={me.nickname} photo={intro.photo || undefined} size={96} />
           <dl className="summary">
             <dt>名前（本名）</dt>
             <dd>{me.realName}</dd>
             <dt>ニックネーム</dt>
             <dd>{me.nickname}</dd>
+            <dt>自己紹介</dt>
+            <dd>{intro.bio || '（まだ書いていません）'}</dd>
+            <dt>URL</dt>
+            <dd className="directory-url">{intro.url || '（なし）'}</dd>
             <dt>メールアドレス</dt>
             <dd>{me.email}</dd>
             <dt>役割</dt>
@@ -131,6 +155,10 @@ function Profile({ me, syncEventIds }: { me: Member; syncEventIds: string[] }) {
             <dt>参加日時</dt>
             <dd>{me.joinedAt ? formatDateTime(me.joinedAt.toDate()) : '—'}</dd>
           </dl>
+          <p className="help">
+            画像、ニックネーム、自己紹介、URL は、<Link to="/members">メンバー</Link>
+            の一覧に出て、メンバー全員が見られます。本名とメールアドレスは管理者だけが見られます。
+          </p>
           <button
             type="button"
             className="button-secondary"
@@ -139,7 +167,7 @@ function Profile({ me, syncEventIds }: { me: Member; syncEventIds: string[] }) {
               setEditing(true);
             }}
           >
-            名前を変更する
+            変更する
           </button>
         </>
       )}
@@ -147,12 +175,16 @@ function Profile({ me, syncEventIds }: { me: Member; syncEventIds: string[] }) {
   );
 }
 
+type Intro = { bio: string; url: string; photo: string };
+
 function ProfileForm({
   me,
+  intro: initial,
   syncEventIds,
   onDone,
 }: {
   me: Member;
+  intro: Intro;
   syncEventIds: string[];
   onDone: (changed: boolean) => void;
 }) {
@@ -160,29 +192,59 @@ function ProfileForm({
   const queryClient = useQueryClient();
   const [realName, setRealName] = useState(me.realName);
   const [nickname, setNickname] = useState(me.nickname);
+  const [bio, setBio] = useState(initial.bio);
+  const [url, setUrl] = useState(initial.url);
+  const [photo, setPhoto] = useState(initial.photo);
+  const [photoBusy, setPhotoBusy] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const fileId = useId();
+
+  async function handleFile(file: File | undefined) {
+    if (!file) return;
+    setPhotoBusy(true);
+    setError(null);
+    try {
+      setPhoto(await makeAvatar(file));
+    } catch (e) {
+      setError(e instanceof AvatarError ? e.message : 'この画像は読み込めませんでした。別の画像をお試しください。');
+    } finally {
+      setPhotoBusy(false);
+      // 同じファイルを選び直しても、もう一度読み込めるようにする
+      if (fileRef.current) fileRef.current.value = '';
+    }
+  }
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    const input = { realName: realName.trim(), nickname: nickname.trim() };
-    if (input.realName === me.realName && input.nickname === me.nickname) {
+    const names = { realName: realName.trim(), nickname: nickname.trim() };
+    const intro = { bio: bio.trim(), url: normalizeUrl(url), photo };
+    if (!isValidUrl(intro.url)) {
+      setError('URL は http:// か https:// で始めてください。');
+      return;
+    }
+    const namesChanged = names.realName !== me.realName || names.nickname !== me.nickname;
+    const introChanged = intro.bio !== initial.bio || intro.url !== initial.url || intro.photo !== initial.photo;
+    if (!namesChanged && !introChanged) {
       onDone(false);
       return;
     }
     setBusy(true);
     setError(null);
     try {
-      await updateProfile(db, me.uid, input, syncEventIds);
+      // 名前を先に変える（メンバー一覧のニックネームも、ここで新しくなる）。そのあとで自己紹介を書く
+      if (namesChanged) await updateProfile(db, me.uid, names, syncEventIds);
+      if (introChanged) await saveIntroduction(db, me.uid, names.nickname, intro);
       await Promise.all([
-        refresh(),
-        queryClient.invalidateQueries({ queryKey: eventKeys.all }),
+        namesChanged ? refresh() : Promise.resolve(),
+        namesChanged ? queryClient.invalidateQueries({ queryKey: eventKeys.all }) : Promise.resolve(),
         queryClient.invalidateQueries({ queryKey: directoryKeys.all }),
       ]);
       onDone(true);
     } catch (e) {
-      // 名前の変更が済んでから申込の写しで失敗したときも、読み直して今の状態を見せる
-      await refresh().catch(() => {});
+      // 途中まで済んでから失敗したときも、読み直して今の状態を見せる
+      await Promise.all([refresh(), queryClient.invalidateQueries({ queryKey: directoryKeys.all })]).catch(() => {});
       setError(
         isPermissionDenied(e)
           ? '変更できませんでした。入力内容を確認して、もう一度お試しください。'
@@ -210,170 +272,12 @@ function ProfileForm({
         required
         help="グループの中で表示する名前です。"
       />
-      <p className="help">
-        メールアドレスはログインに使っている Google アカウントのものです。ここでは変えられません。
-        {syncEventIds.length > 0 && `申し込んでいる開催前のイベント ${syncEventIds.length} 件にも、新しい名前を反映します。`}
-      </p>
-      {error && (
-        <p className="error" role="alert">
-          {error}
-        </p>
-      )}
-      <div className="actions">
-        <button type="submit" className="button-primary" disabled={busy}>
-          保存する
-        </button>
-        <button type="button" className="button-secondary" disabled={busy} onClick={() => onDone(false)}>
-          やめる
-        </button>
-      </div>
-    </form>
-  );
-}
-
-/** メンバー一覧に出す自己紹介と URL。「書く」で編集する */
-function Introduction({ me }: { me: Member }) {
-  const entry = useQuery({ queryKey: directoryKeys.entry(me.uid), queryFn: () => getDirectoryEntry(db, me.uid) });
-  const [editing, setEditing] = useState(false);
-  const [saved, setSaved] = useState(false);
-  const sectionRef = useRef<HTMLElement>(null);
-  const { hash } = useLocation();
-
-  // メンバー一覧の「自分の自己紹介を書く」から来たときは、この欄までスクロールする
-  useEffect(() => {
-    if (hash === '#my-intro') sectionRef.current?.scrollIntoView();
-  }, [hash]);
-
-  const bio = entry.data?.bio ?? '';
-  const url = entry.data?.url ?? '';
-  const photo = entry.data?.photo ?? '';
-
-  return (
-    <section className="card" id="my-intro" ref={sectionRef} aria-labelledby="my-intro-title">
-      <h2 id="my-intro-title" className="card-title">
-        自己紹介
-      </h2>
-      {entry.isPending ? (
-        <Loading />
-      ) : entry.isError ? (
-        <LoadError />
-      ) : editing ? (
-        <IntroductionForm
-          me={me}
-          bio={bio}
-          url={url}
-          photo={photo}
-          onDone={(changed) => {
-            setEditing(false);
-            setSaved(changed);
-          }}
-        />
-      ) : (
-        <>
-          {saved && (
-            <p className="notice" role="status">
-              保存しました。
-            </p>
-          )}
-          <p className="help">
-            <Link to="/members">メンバー</Link>の一覧に、ニックネームと一緒に出ます。メンバー全員が見られます。
-          </p>
-          <Avatar nickname={me.nickname} photo={photo || undefined} size={96} />
-          <dl className="summary">
-            <dt>自己紹介</dt>
-            <dd>{bio || '（まだ書いていません）'}</dd>
-            <dt>URL</dt>
-            <dd className="directory-url">{url || '（なし）'}</dd>
-          </dl>
-          <button
-            type="button"
-            className="button-secondary"
-            onClick={() => {
-              setSaved(false);
-              setEditing(true);
-            }}
-          >
-            {bio || url || photo ? '自己紹介を直す' : '自己紹介を書く'}
-          </button>
-        </>
-      )}
-    </section>
-  );
-}
-
-function IntroductionForm({
-  me,
-  bio: initialBio,
-  url: initialUrl,
-  photo: initialPhoto,
-  onDone,
-}: {
-  me: Member;
-  bio: string;
-  url: string;
-  photo: string;
-  onDone: (changed: boolean) => void;
-}) {
-  const queryClient = useQueryClient();
-  const [bio, setBio] = useState(initialBio);
-  const [url, setUrl] = useState(initialUrl);
-  const [photo, setPhoto] = useState(initialPhoto);
-  const [photoBusy, setPhotoBusy] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const fileRef = useRef<HTMLInputElement>(null);
-  const fileId = useId();
-
-  async function handleFile(file: File | undefined) {
-    if (!file) return;
-    setPhotoBusy(true);
-    setError(null);
-    try {
-      setPhoto(await makeAvatar(file));
-    } catch (e) {
-      setError(e instanceof AvatarError ? e.message : 'この画像は読み込めませんでした。別の画像をお試しください。');
-    } finally {
-      setPhotoBusy(false);
-      // 同じファイルを選び直しても、もう一度読み込めるようにする
-      if (fileRef.current) fileRef.current.value = '';
-    }
-  }
-
-  async function handleSubmit(e: FormEvent) {
-    e.preventDefault();
-    const input = { bio: bio.trim(), url: normalizeUrl(url), photo };
-    if (!isValidUrl(input.url)) {
-      setError('URL は http:// か https:// で始めてください。');
-      return;
-    }
-    if (input.bio === initialBio && input.url === initialUrl && photo === initialPhoto) {
-      onDone(false);
-      return;
-    }
-    setBusy(true);
-    setError(null);
-    try {
-      await saveIntroduction(db, me.uid, me.nickname, input);
-      await queryClient.invalidateQueries({ queryKey: directoryKeys.all });
-      onDone(true);
-    } catch (e) {
-      setError(
-        isPermissionDenied(e)
-          ? '保存できませんでした。入力内容を確認して、もう一度お試しください。'
-          : '保存できませんでした。通信状況を確認して、もう一度お試しください。',
-      );
-      setBusy(false);
-    }
-  }
-
-  return (
-    <form className="stack" onSubmit={(e) => void handleSubmit(e)}>
       <div className="field">
         <span className="label" id={`${fileId}-label`}>
           画像
         </span>
         <div className="photo-field">
-          <Avatar nickname={me.nickname} photo={photo || undefined} size={96} />
+          <Avatar nickname={nickname.trim() || me.nickname} photo={photo || undefined} size={96} />
           <div className="actions">
             <input
               ref={fileRef}
@@ -401,7 +305,7 @@ function IntroductionForm({
         value={bio}
         onChange={setBio}
         maxLength={LIMITS.introBio}
-        help={`${LIMITS.introBio} 文字までです（今 ${bio.trim().length} 文字）。`}
+        help={`メンバー全員が見られます。${LIMITS.introBio} 文字までです（今 ${bio.trim().length} 文字）。`}
       />
       <TextField
         label="URL"
@@ -410,6 +314,10 @@ function IntroductionForm({
         maxLength={LIMITS.introUrl}
         help="ひとつだけ書けます。ブログや SNS のページなど。http:// か https:// で始めてください。"
       />
+      <p className="help">
+        メールアドレスはログインに使っている Google アカウントのものです。ここでは変えられません。
+        {syncEventIds.length > 0 && `申し込んでいる開催前のイベント ${syncEventIds.length} 件にも、新しい名前を反映します。`}
+      </p>
       {error && (
         <p className="error" role="alert">
           {error}
