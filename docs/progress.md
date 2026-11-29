@@ -178,7 +178,7 @@
 
 テンプレートから作ったリポジトリ（例：`kwaka1208/asugaku`）に本体の更新を届ける仕組み。
 
-- `.github/workflows/update.yml`（Update Fireside）：派生リポジトリで、毎週月曜と手動で、元のリポジトリの本体を取り込む PR を作る。元のリポジトリ自身では動かない
+- `.github/workflows/update.yml`（Update fireside）：派生リポジトリで、毎週月曜と手動で、元のリポジトリの本体を取り込む PR を作る。元のリポジトリ自身では動かない
 - 残すのは `site/`、`.fireside-keep`（とそこに書いたパス）、`.fireside-version`（取り込んだ版の記録）。それ以外は元と同じにする。本体のパスを一覧で持たないので、`web/` のような新しいディレクトリにも追従する
 - 派生リポジトリには、Secret `FIRESIDE_UPDATE_TOKEN`（fine-grained PAT。Contents・Pull requests・Workflows を Read and write）が要る。`GITHUB_TOKEN` では `.github/workflows/` の変更を push できず、作った PR で CI も動かないため
 - 手順は `UPDATING.md`。手作業の手順も同じ方式に揃えた

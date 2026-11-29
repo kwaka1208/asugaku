@@ -32,7 +32,7 @@ export function Layout() {
   const email = session && 'user' in session ? session.user?.email : null;
 
   useEffect(() => {
-    document.title = groupName ?? 'Fireside';
+    document.title = groupName ?? 'fireside';
   }, [groupName]);
 
   // 管理者が選んだテーマカラーを、画面全体に当てる（グループを読めたときだけ。読めないあいだは前の色のまま）
@@ -76,7 +76,7 @@ export function Layout() {
       <header className="site-header">
         <div className="inner">
           <Link to="/" className="brand">
-            {groupName ?? 'Fireside'}
+            {groupName ?? 'fireside'}
           </Link>
           {drawer && (
             <button
@@ -155,7 +155,7 @@ export function Layout() {
         <div className="inner">
           {groupName && <div>© {groupName}</div>}
           <div className="powered">
-            Powered by <a href={FIRESIDE_URL}>Fireside</a>
+            Powered by <a href={FIRESIDE_URL}>fireside</a>
           </div>
         </div>
       </footer>
