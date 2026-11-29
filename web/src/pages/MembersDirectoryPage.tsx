@@ -22,7 +22,7 @@ export function MembersDirectoryPage() {
       <h1>メンバー（{entries.data.length} 人）</h1>
       <p className="help">グループのメンバーです。ここに出るのは画像とニックネームと自己紹介と URL だけで、メンバー全員が見られます。</p>
       <div className="actions">
-        <Link to="/me#my-intro" className="button-secondary">
+        <Link to="/me#my-profile" className="button-secondary">
           自分の自己紹介を書く
         </Link>
       </div>
