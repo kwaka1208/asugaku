@@ -427,6 +427,17 @@ input[type='radio'] {
 .help-page .card {
   scroll-margin-top: 16px;
 }
+.help-shot {
+  margin: 0 0 1em;
+}
+.help-shot img {
+  display: block;
+  width: 100%;
+  max-width: 260px;
+  height: auto;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
 .help-toc ol {
   margin: 0;
   padding-left: 1.5em;

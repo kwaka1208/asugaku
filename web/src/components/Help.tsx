@@ -1,11 +1,21 @@
 // ヘルプページ（参加者向け /help、管理者向け /admin/help）の共通部品。
-// 目次と、見出しのついた区切り（カード）を並べる。本文の見た目は Markdown の本文（.markdown）と同じにする
+// 目次と、見出しのついた区切り（カード）を並べる。本文の見た目は Markdown の本文（.markdown）と同じにする。
+// スクリーンショットは web/src/assets/help/ にある（撮り直すときは npm run help:screenshots）
 import type { ReactNode } from 'react';
 
 export interface HelpTopic {
   id: string;
   title: string;
   body: ReactNode;
+}
+
+/** スクリーンショット。スマホの幅で撮った画面を、枠を付けて出す */
+export function Shot({ src, alt }: { src: string; alt: string }) {
+  return (
+    <figure className="help-shot">
+      <img src={src} alt={alt} loading="lazy" decoding="async" />
+    </figure>
+  );
 }
 
 export function HelpPage({ title, lead, topics, footer }: { title: string; lead: ReactNode; topics: HelpTopic[]; footer?: ReactNode }) {

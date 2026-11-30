@@ -361,6 +361,15 @@ describe('別のサイトから来た人を、新しい uid に移す', () => {
     expect(await relinkIfNeeded(db, user, true)).toBe(false);
   });
 
+  it('掲示板を使わない設定のときも、自分の書き込みを移せる', async () => {
+    await imported();
+    await seed((db) => updateDoc(doc(db, 'group', 'profile'), { boardEnabled: false }));
+    const db = userDb('new-alice', 'alice');
+    expect(await relinkIfNeeded(db, { uid: 'new-alice', email: emailOf('alice') }, false)).toBe(true);
+    expect(await read('topics/t1')).toMatchObject({ uid: 'new-alice' });
+    expect(await read('topics/t1/replies/r2')).toMatchObject({ uid: 'new-alice' });
+  });
+
   it('途中で止まっても、次にログインしたときに続きから移す', async () => {
     await imported();
     const db = userDb('new-alice', 'alice');

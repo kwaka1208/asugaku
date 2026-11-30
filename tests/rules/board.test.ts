@@ -256,3 +256,51 @@ describe('canDeletePost', () => {
     expect(canDeletePost(bob, 'carol', 'alice')).toBe(false);
   });
 });
+
+describe('掲示板を使わない設定', () => {
+  async function setBoard(enabled: boolean | undefined) {
+    await seed((s) =>
+      setDoc(doc(s, 'group', 'profile'), {
+        name: '会',
+        description: '',
+        ownerName: 'owner',
+        ownerUid: 'owner',
+        createdAt: Timestamp.now(),
+        ...(enabled === undefined ? {} : { boardEnabled: enabled }),
+      }),
+    );
+  }
+
+  it('項目がない古いグループでは、使える', async () => {
+    await setBoard(undefined);
+    await assertSucceeds(createTopic(db.alice(), alice, { title: '雑談', body: '本文' }));
+  });
+
+  it('使わないときは、メンバーは読むことも書くこともできない。書き込みは残る', async () => {
+    await setBoard(true);
+    const { topicId, replyId } = await seedTopic();
+    await seed((s) => updateDoc(doc(s, 'group', 'profile'), { boardEnabled: false }));
+    await assertFails(listTopics(db.alice()));
+    await assertFails(getTopic(db.bob(), topicId));
+    await assertFails(listReplies(db.bob(), topicId));
+    await assertFails(createTopic(db.alice(), alice, { title: '雑談', body: '本文' }));
+    await assertFails(reply(db.bob(), bob, topicId, '返信'));
+    await assertFails(deleteReply(db.bob(), topicId, replyId));
+    await assertFails(deleteTopic(db.alice(), topicId));
+    // 管理者は読める（データの書き出しのため）が、書けない
+    await assertSucceeds(listTopics(db.admin()));
+    await assertFails(createTopic(db.admin(), admin, { title: '雑談', body: '本文' }));
+    // 使うように戻すと、元どおり
+    await seed((s) => updateDoc(doc(s, 'group', 'profile'), { boardEnabled: true }));
+    expect((await listTopics(db.bob())).map((t) => t.id)).toEqual([topicId]);
+  });
+
+  it('切り替えられるのは管理者だけ。ほかの項目と一緒には変えられない', async () => {
+    await setBoard(undefined);
+    await assertFails(updateDoc(doc(db.alice(), 'group', 'profile'), { boardEnabled: false }));
+    await assertFails(updateDoc(doc(db.admin(), 'group', 'profile'), { boardEnabled: 'no' }));
+    await assertFails(updateDoc(doc(db.admin(), 'group', 'profile'), { boardEnabled: false, name: '別' }));
+    await assertSucceeds(updateDoc(doc(db.admin(), 'group', 'profile'), { boardEnabled: false }));
+    await assertSucceeds(updateDoc(doc(db.owner(), 'group', 'profile'), { boardEnabled: true }));
+  });
+});

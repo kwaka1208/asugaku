@@ -12,6 +12,13 @@ export interface GroupProfile {
   createdAt: Timestamp | null;
   /** 管理者が選んだテーマカラー（#rrggbb）。選んでいなければ undefined（標準の色） */
   accentColor?: string;
+  /** 掲示板を使うか。この項目がない古いグループは、使うものとする（isBoardEnabled） */
+  boardEnabled?: boolean;
+}
+
+/** 掲示板を使うか（ルールの boardOn() と同じ条件） */
+export function isBoardEnabled(group: Pick<GroupProfile, 'boardEnabled'>): boolean {
+  return group.boardEnabled !== false;
 }
 
 export interface GroupInput {
@@ -61,6 +68,11 @@ export async function createGroup(
 /** グループの情報を変える（特権管理者だけ） */
 export async function updateGroup(db: Firestore, group: GroupInput): Promise<void> {
   await updateDoc(groupRef(db), { ...group });
+}
+
+/** 掲示板を使うかどうかを切り替える（管理者）。使わないあいだも、書き込みは消さずに残す */
+export async function updateBoardEnabled(db: Firestore, enabled: boolean): Promise<void> {
+  await updateDoc(groupRef(db), { boardEnabled: enabled });
 }
 
 /** テーマカラーを変える（管理者）。null なら標準の色に戻す。色はコントラストを確かめてから渡す */

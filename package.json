@@ -1,6 +1,6 @@
 {
   "name": "fireside",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -18,7 +18,8 @@
     "test:rules": "firebase emulators:exec --config firebase/firebase.json --project demo-fireside --only firestore \"vitest run --config vitest.rules.config.ts\"",
     "notify": "tsx scripts/notify.ts",
     "cleanup:old": "tsx scripts/cleanup-old.ts",
-    "ogp": "tsx scripts/ogp.ts"
+    "ogp": "tsx scripts/ogp.ts",
+    "help:screenshots": "tsx scripts/help-screenshots.ts"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.104.5",
@@ -39,6 +40,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.1.2",
     "firebase-tools": "^15.34.0",
+    "playwright-core": "^1.63.0",
     "tsx": "^4.23.15",
     "typescript": "^6.0.3",
     "vitest": "^5.0.5"

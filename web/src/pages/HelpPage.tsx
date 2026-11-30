@@ -1,7 +1,18 @@
 // 参加者向けのヘルプ（/help）。ログインしていなくても読める（参加を申し込む前の人にも見てもらうため）。
-// 管理者の操作は、管理者向けのヘルプ（/admin/help）に書く。内容は README の「使い方」と合わせる
+// 管理者の操作は、管理者向けのヘルプ（/admin/help）に書く。内容は README の「使い方」と合わせる。
+// 掲示板を使わない設定のときは、掲示板の説明を出さない
 import { Link } from 'react-router';
-import { HelpPage as HelpLayout, type HelpTopic } from '@/components/Help';
+import boardImg from '@/assets/help/board.jpg';
+import contactImg from '@/assets/help/contact.jpg';
+import eventDetailImg from '@/assets/help/event-detail.jpg';
+import eventsImg from '@/assets/help/events.jpg';
+import joinImg from '@/assets/help/join.jpg';
+import membersImg from '@/assets/help/members.jpg';
+import mypageImg from '@/assets/help/mypage.jpg';
+import topImg from '@/assets/help/top.jpg';
+import { HelpPage as HelpLayout, Shot, type HelpTopic } from '@/components/Help';
+import { Loading } from '@/components/Status';
+import { isBoardEnabled } from '@/lib/group';
 import { isAdminRole } from '@/lib/membership';
 import { useSession } from '@/session/SessionProvider';
 
@@ -12,6 +23,7 @@ const topics: HelpTopic[] = [
     body: (
       <>
         <p>このサイトは、グループのメンバーだけが見られるサイトです。見るには、Google アカウントでログインして、参加を申し込みます。</p>
+        <Shot src={topImg} alt="トップページ。グループの説明と、Googleでログインのボタン" />
         <ol>
           <li>トップページの <strong>Googleでログイン</strong> を押して、ログインします。</li>
           <li>
@@ -19,6 +31,7 @@ const topics: HelpTopic[] = [
           </li>
           <li>管理者が承認すると、「参加が承認されました」というメールが届きます。それまでは「承認待ちです」と表示されます。</li>
         </ol>
+        <Shot src={joinImg} alt="参加申し込みの画面。名前（本名）、ニックネーム、参加申し込みの理由を入れて、申し込むを押す" />
         <ul>
           <li>本名とメールアドレスは、管理者だけが見られます。ほかのメンバーには、ニックネームが表示されます。</li>
           <li>
@@ -38,6 +51,8 @@ const topics: HelpTopic[] = [
           メニューの <strong>イベント</strong> で、これからのイベントと過去のイベントを見られます。イベントを開いて{' '}
           <strong>申し込む</strong> を押すと、申し込めます。
         </p>
+        <Shot src={eventsImg} alt="イベントの一覧。申し込んだイベントには「申込済み」、申し込めるイベントには「受付中」と表示される" />
+        <Shot src={eventDetailImg} alt="イベントの画面。日時、会場、定員、締切と、申し込むのボタン" />
         <ul>
           <li>申し込めるのは、締切までです。定員に達したイベントには申し込めません。</li>
           <li>申し込むと「お申し込みを受け付けました」というメールが届きます。開催の前日には、リマインドのメールが届きます。</li>
@@ -59,6 +74,7 @@ const topics: HelpTopic[] = [
           メニューの <strong>マイページ</strong> の「あなたの情報」で <strong>変更する</strong>{' '}
           を押すと、本名、ニックネーム、画像、自己紹介、URL をまとめて直せます。
         </p>
+        <Shot src={mypageImg} alt="マイページ。これから参加するイベントと、参加したイベント" />
         <ul>
           <li>自己紹介は 100 文字まで、URL はひとつだけ書けます。</li>
           <li>画像は、真ん中を正方形に切り取って、小さくしてから保存します。</li>
@@ -77,6 +93,7 @@ const topics: HelpTopic[] = [
           メニューの <strong>メンバー</strong> で、グループのメンバーを見られます。表示されるのは、画像、ニックネーム、自己紹介、URL
           だけです。本名とメールアドレスは表示されません。
         </p>
+        <Shot src={membersImg} alt="メンバー一覧。ニックネームと自己紹介が並ぶ" />
       </>
     ),
   },
@@ -88,6 +105,7 @@ const topics: HelpTopic[] = [
         <p>
           メニューの <strong>掲示板</strong> で、メンバー同士がやり取りできます。メンバー全員が読めて、名前はニックネームで表示されます。
         </p>
+        <Shot src={boardImg} alt="掲示板。新しい話題を立てるのボタンと、話題の一覧" />
         <ul>
           <li>
             <strong>新しい話題を立てる</strong> から、タイトルと本文を書いて話題を立てます。話題を開くと、返信を書けます。
@@ -107,6 +125,7 @@ const topics: HelpTopic[] = [
         <p>
           メニューの <strong>問い合わせ</strong> から、件名と内容を書いて送ります。管理者全員にメールで届き、管理者からの返事は、あなたのメールアドレスに届きます。
         </p>
+        <Shot src={contactImg} alt="管理者に問い合わせる画面。件名と内容を入れて、送るを押す" />
       </>
     ),
   },
@@ -135,7 +154,8 @@ const topics: HelpTopic[] = [
         </p>
         <ul>
           <li>申し込んでいる、これから開催するイベントは、自動でキャンセルされます。</li>
-          <li>開催したあとのイベントの申し込みは、参加の記録として残ります。掲示板の書き込みも残ります。消したいときは、退会する前に消してください。</li>
+          <li>開催したあとのイベントの申し込みは、参加の記録として残ります。</li>
+          <li>掲示板の書き込みも残ります。消したいときは、退会する前に消してください。</li>
           <li>もう一度参加したいときは、参加を申し込み直します。</li>
         </ul>
       </>
@@ -145,13 +165,19 @@ const topics: HelpTopic[] = [
 
 export function HelpPage() {
   const { state } = useSession();
+  // 掲示板を使うかが分かるまで待つ（使わないグループで、掲示板の説明が一瞬出ないように）
+  if (state.status === 'loading') return <Loading />;
   const session = state.status === 'ready' ? state.session : null;
   const isAdmin = session?.kind === 'member' && isAdminRole(session.member.role);
+  const boardEnabled = !session || session.kind === 'no-group' || isBoardEnabled(session.group);
+  const shown = boardEnabled
+    ? topics
+    : topics.filter((t) => t.id !== 'board').map((t) => (t.id === 'withdraw' ? withdrawWithoutBoard : t));
   return (
     <HelpLayout
       title="ヘルプ"
       lead={<p>このサイトの使い方です。わからないことがあれば、管理者に問い合わせてください。</p>}
-      topics={topics}
+      topics={shown}
       footer={
         isAdmin && (
           <p>
@@ -162,3 +188,21 @@ export function HelpPage() {
     />
   );
 }
+
+/** 掲示板を使わない設定のときの「退会する」（掲示板の書き込みの話を省く） */
+const withdrawWithoutBoard: HelpTopic = {
+  id: 'withdraw',
+  title: '退会する',
+  body: (
+    <>
+      <p>
+        <strong>マイページ</strong> の一番下の <strong>退会する</strong> から退会できます。
+      </p>
+      <ul>
+        <li>申し込んでいる、これから開催するイベントは、自動でキャンセルされます。</li>
+        <li>開催したあとのイベントの申し込みは、参加の記録として残ります。</li>
+        <li>もう一度参加したいときは、参加を申し込み直します。</li>
+      </ul>
+    </>
+  ),
+};

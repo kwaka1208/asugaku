@@ -8,6 +8,9 @@ interface ImportMetaEnv {
   readonly VITE_FIREBASE_APP_ID?: string;
 }
 
+/** fireside の版（v1.0 の形）。web/vite.config.ts が package.json から埋め込む */
+declare const __APP_VERSION__: string;
+
 interface ImportMeta {
   readonly env: ImportMetaEnv;
 }

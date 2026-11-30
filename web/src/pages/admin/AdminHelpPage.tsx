@@ -1,8 +1,14 @@
 // 管理者向けのヘルプ（/admin/help）。管理者（特権管理者を含む）だけが見られる。
 // メンバーとしての使い方は、参加者向けのヘルプ（/help）に書く。内容は README の「使い方」と合わせる
 import { Link } from 'react-router';
+import applicationsImg from '@/assets/help/admin-applications.jpg';
+import boardImg from '@/assets/help/admin-board.jpg';
+import eventEditImg from '@/assets/help/admin-event-edit.jpg';
+import mailImg from '@/assets/help/admin-mail.jpg';
+import membersImg from '@/assets/help/admin-members.jpg';
+import settingsImg from '@/assets/help/admin-settings.jpg';
+import { HelpPage, Shot, type HelpTopic } from '@/components/Help';
 import { useAdminMember } from '@/components/RequireAdmin';
-import { HelpPage, type HelpTopic } from '@/components/Help';
 
 const roles: HelpTopic = {
   id: 'roles',
@@ -35,7 +41,7 @@ const roles: HelpTopic = {
             <td>○</td>
           </tr>
           <tr>
-            <td>掲示板のほかの人の書き込みを消す、配色を変える</td>
+            <td>掲示板のほかの人の書き込みを消す、配色を変える、掲示板を使うかどうかを切り替える</td>
             <td>○</td>
             <td>○</td>
           </tr>
@@ -71,6 +77,7 @@ const topics: HelpTopic[] = [
           </li>
           <li>承認された人には「参加が承認されました」のメールが届きます。</li>
         </ol>
+        <Shot src={applicationsImg} alt="参加申し込みの画面。申し込んだ人の名前、理由、役割の選択と、参加者として承認するのボタン" />
         <p>承認しない申し込みは、削除できます。削除された人は、もう一度申し込めます。</p>
       </>
     ),
@@ -84,6 +91,7 @@ const topics: HelpTopic[] = [
           メニューの <strong>イベント管理</strong> → <strong>新しいイベントを作る</strong>{' '}
           で、タイトル、日時、締切、会場、住所、定員、本文を入れます。作ったイベントは、一覧から開いて直せます。
         </p>
+        <Shot src={eventEditImg} alt="イベントの編集画面。申込者の一覧と、申込者にメールを送るのボタン、イベントの内容の入力欄" />
         <ul>
           <li>
             本文は Markdown で書けます（見出しは <code>##</code>、箇条書きは <code>-</code> など）。
@@ -116,6 +124,7 @@ const topics: HelpTopic[] = [
           メニューの <strong>メンバー管理</strong> で、メンバーを <strong>役割ごと</strong> か <strong>タグごと</strong>{' '}
           に、ひとり一行で見られます。行を押すと、その人のメールアドレスや参加日時を見たり、役割の変更、タグの付け直し、削除をしたりできます。
         </p>
+        <Shot src={membersImg} alt="メンバー管理の画面。役割ごとに、名前とニックネーム、タグが並ぶ" />
         <ul>
           <li>参加者は管理者が、管理者は特権管理者が、グループから削除できます。削除した人の申し込みの記録は残ります。</li>
           <li>
@@ -135,6 +144,7 @@ const topics: HelpTopic[] = [
           メニューの <strong>メール</strong> → <strong>メールを書く</strong>{' '}
           で、宛先（メンバー全員、タグで選んだ人、選んだ人、イベントの申込者）、件名、本文を入れて送ります。
         </p>
+        <Shot src={mailImg} alt="メールを書く画面。宛先の選択と、件名、本文の入力欄" />
         <ul>
           <li>メールは 1 時間に 1 回まとめて送ります。届くまで最大 1 時間ほどかかります。</li>
           <li>1 人ずつ別々に送るので、ほかの人のメールアドレスは見えません。</li>
@@ -160,10 +170,16 @@ const topics: HelpTopic[] = [
   },
   {
     id: 'board',
-    title: '掲示板を見守る',
+    title: '掲示板を見守る・使わないようにする',
     body: (
       <>
         <p>管理者は、掲示板のどの書き込みも消せます。話題を消すと、ついている返信もすべて消えます。</p>
+        <p>
+          掲示板を使わないときは、<strong>設定</strong> の「掲示板」で <strong>掲示板を使わない</strong>{' '}
+          を押します。メニューから掲示板が消え、URL を開いても表示されなくなります。メンバーは見ることも書くこともできません。これまでの書き込みは消えずに残り、
+          <strong>掲示板を使う</strong> を押すと元どおり見られます。
+        </p>
+        <Shot src={boardImg} alt="設定の掲示板の欄。いまの状態と、掲示板を使わないのボタン" />
       </>
     ),
   },
@@ -181,9 +197,13 @@ const topics: HelpTopic[] = [
             ）を入れます。読みにくい明るすぎる色は保存できません。
           </li>
           <li>
+            <strong>掲示板</strong>：掲示板を使うかどうかです（「掲示板を見守る・使わないようにする」を見てください）。
+          </li>
+          <li>
             <strong>グループの情報</strong>（特権管理者だけ）：グループ名、説明、トップページに出す管理者の名前です。
           </li>
         </ul>
+        <Shot src={settingsImg} alt="設定の画面。グループの情報の入力欄" />
       </>
     ),
   },
