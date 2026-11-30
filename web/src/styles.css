@@ -443,6 +443,11 @@ input[type='radio'] {
 .intro p {
   margin: 0;
 }
+.top-help {
+  margin: 0;
+  color: var(--text-sub);
+  font-size: 14px;
+}
 .owner {
   color: var(--text-sub);
   font-size: 14px;
