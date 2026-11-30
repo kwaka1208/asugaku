@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { createBrowserRouter, RouterProvider } from 'react-router';
 import { Layout } from '@/components/Layout';
 import { RequireAdmin } from '@/components/RequireAdmin';
+import { RequireBoard } from '@/components/RequireBoard';
 import { RequireMember } from '@/components/RequireMember';
 import { NotFoundPage } from '@/pages/NotFoundPage';
 import { TopPage } from '@/pages/TopPage';
@@ -63,9 +64,15 @@ const router = createBrowserRouter(
           children: [
             { path: '/events', element: <EventsPage /> },
             { path: '/events/:id', element: <EventDetailPage /> },
-            { path: '/board', element: <BoardPage /> },
-            { path: '/board/new', element: <TopicNewPage /> },
-            { path: '/board/:id', element: <TopicPage /> },
+            {
+              // 掲示板を使わない設定のときは、URL を直接開いても「ページが見つかりません」にする
+              element: <RequireBoard />,
+              children: [
+                { path: '/board', element: <BoardPage /> },
+                { path: '/board/new', element: <TopicNewPage /> },
+                { path: '/board/:id', element: <TopicPage /> },
+              ],
+            },
             { path: '/members', element: <MembersDirectoryPage /> },
             { path: '/me', element: <MyPage /> },
             { path: '/contact', element: <ContactPage /> },

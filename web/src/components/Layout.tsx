@@ -1,6 +1,7 @@
 import { Suspense, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router';
 import { Loading } from '@/components/Status';
+import { isBoardEnabled } from '@/lib/group';
 import { isAdminRole } from '@/lib/membership';
 import { applyAccent } from '@/lib/theme';
 import { useSession } from '@/session/SessionProvider';
@@ -28,6 +29,7 @@ export function Layout() {
   const nickname = session?.kind === 'member' ? session.member.nickname : null;
   const isMember = session?.kind === 'member';
   const isAdmin = isMember && isAdminRole(session.member.role);
+  const boardEnabled = !session || session.kind === 'no-group' || isBoardEnabled(session.group);
   const signedIn = session && (session.kind === 'no-group' ? !!session.user : session.kind !== 'guest');
   const email = session && 'user' in session ? session.user?.email : null;
 
@@ -118,7 +120,7 @@ export function Layout() {
             )}
             <div className="nav-group">
               <NavLink to="/events">イベント</NavLink>
-              <NavLink to="/board">掲示板</NavLink>
+              {boardEnabled && <NavLink to="/board">掲示板</NavLink>}
               <NavLink to="/members">メンバー</NavLink>
               <NavLink to="/me">マイページ</NavLink>
               {!isAdmin && <NavLink to="/contact">問い合わせ</NavLink>}
@@ -162,7 +164,7 @@ export function Layout() {
             {isAdmin && <Link to="/admin/help">管理者向けのヘルプ</Link>}
           </div>
           <div className="powered">
-            Powered by <a href={FIRESIDE_URL}>fireside</a>
+            Powered by <a href={FIRESIDE_URL}>fireside</a> {__APP_VERSION__}
           </div>
         </div>
       </footer>

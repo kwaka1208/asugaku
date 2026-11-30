@@ -101,10 +101,19 @@ function favicon(): Plugin {
   };
 }
 
+// fireside の版。package.json の version（npm の決まりで 1.0.0 の形）のうち、メジャーとマイナーだけを v1.0 の形で出す。
+// リポジトリのタグとリリースも、同じ v1.0 の形で付ける
+function appVersion(): string {
+  const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
+  const [major, minor] = version.split('.');
+  return `v${major}.${minor}`;
+}
+
 export default defineConfig({
   root: fileURLToPath(new URL('.', import.meta.url)),
   base: basePath(),
   plugins: [react(), ogp(), favicon(), spaFallback()],
+  define: { __APP_VERSION__: JSON.stringify(appVersion()) },
   resolve: {
     alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
   },

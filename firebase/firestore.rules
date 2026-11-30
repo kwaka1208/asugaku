@@ -76,6 +76,11 @@ service cloud.firestore {
       return getAfter(relinkPath(request.auth.uid)).data.oldUid;
     }
 
+    // 掲示板を使うか（group/profile の boardEnabled）。この項目がない古いグループは、使うものとみなす
+    function boardOn() {
+      return !exists(groupPath()) || get(groupPath()).data.get('boardEnabled', true) == true;
+    }
+
     function text(v, min, max) {
       return v is string && v.size() >= min && v.size() <= max;
     }
@@ -104,6 +109,11 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'description', 'ownerName']);
 
       // 管理者（特権管理者を含む）が、テーマカラーを変える・消す。コントラストは画面で確かめる
+      // 管理者（特権管理者を含む）が、掲示板を使うかどうかを切り替える
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['boardEnabled'])
+        && request.resource.data.boardEnabled is bool;
+
       allow update: if isAdmin()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['accentColor'])
         && (!('accentColor' in request.resource.data)
@@ -419,13 +429,16 @@ service cloud.firestore {
 
     // ------------------------------------------------------------------
     // topics/{topicId}：掲示板の話題。メンバーが立て、メンバー全員が読める。
-    // 書いた人のニックネームは、書いた時点の members の写し（あとで名前を変えても、投稿は当時のまま）
+    // 書いた人のニックネームは、書いた時点の members の写し（あとで名前を変えても、投稿は当時のまま）。
+    // 掲示板を使わない設定（boardOn() が false）のときは、読むのも書くのもできない。
+    // ただし、管理者は読める（データの書き出しのため）。別のサイトから来た人は、自分の元の書き込みを移すために読める
     // ------------------------------------------------------------------
     match /topics/{topicId} {
-      allow read: if isMember();
+      allow read: if isMember() && (boardOn() || isAdmin() || readingMyOldPost());
 
       // 最後の投稿日時（lastPostedAt）は作成日時から始める。lastReplyId は返信がつくまで null
       allow create: if isMember()
+        && boardOn()
         && exactKeys(request.resource.data,
           ['uid', 'nickname', 'title', 'body', 'createdAt', 'lastPostedAt', 'lastReplyId'])
         && request.resource.data.uid == request.auth.uid
@@ -439,6 +452,7 @@ service cloud.firestore {
       // 返信がついたときに、最後の投稿日時を進める（一覧を新しい順に並べるため）。
       // 同じ書き込みで、lastReplyId の返信を新しく作るときだけ。内容は変えられない
       allow update: if isMember()
+        && boardOn()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastPostedAt', 'lastReplyId'])
         && request.resource.data.lastPostedAt == request.time
         && request.resource.data.lastReplyId is string
@@ -446,7 +460,7 @@ service cloud.firestore {
         && existsAfter(replyPath(topicId, request.resource.data.lastReplyId));
 
       // 立てた人と管理者。返信は、画面が先に 1 件ずつ消してから話題を消す
-      allow delete: if isMember() && (resource.data.uid == request.auth.uid || isAdmin());
+      allow delete: if isMember() && boardOn() && (resource.data.uid == request.auth.uid || isAdmin());
 
       // 取り込み
       allow write: if importing();
@@ -465,10 +479,11 @@ service cloud.firestore {
       // topics/{topicId}/replies/{replyId}：話題への返信
       // ----------------------------------------------------------------
       match /replies/{replyId} {
-        allow read: if isMember();
+        allow read: if isMember() && (boardOn() || isAdmin() || readingMyOldPost());
 
         // 話題の lastPostedAt と lastReplyId を同じ書き込みで進める
         allow create: if isMember()
+          && boardOn()
           && exists(/databases/$(database)/documents/topics/$(topicId))
           && exactKeys(request.resource.data, ['uid', 'nickname', 'body', 'createdAt'])
           && request.resource.data.uid == request.auth.uid
@@ -491,6 +506,7 @@ service cloud.firestore {
 
         // 書いた人、管理者、話題を立てた人（話題を消すとき）
         allow delete: if isMember()
+          && boardOn()
           && (resource.data.uid == request.auth.uid
             || isAdmin()
             || get(/databases/$(database)/documents/topics/$(topicId)).data.uid == request.auth.uid);
@@ -662,7 +678,13 @@ service cloud.firestore {
     // replies の collectionGroup 検索：新しい uid に移したメンバーが、元の uid の返信を探す
     // ------------------------------------------------------------------
     match /{path=**}/replies/{replyId} {
-      allow read: if isMember();
+      allow read: if isMember() && (boardOn() || isAdmin() || readingMyOldPost());
+    }
+
+    // 新しい uid に移したメンバーが、元の uid の自分の書き込みを読む（掲示板を使わない設定のときも移せるように）
+    function readingMyOldPost() {
+      return exists(relinkPath(request.auth.uid))
+        && resource.data.uid == get(relinkPath(request.auth.uid)).data.oldUid;
     }
   }
 }

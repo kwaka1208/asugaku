@@ -1,6 +1,6 @@
 // 設定（管理者）。
 // グループ名、説明、トップページに出す管理者の名前を変えられるのは、特権管理者だけ。
-// 配色（テーマカラー）は、管理者なら誰でも変えられる。
+// 配色（テーマカラー）と、掲示板を使うかどうかは、管理者なら誰でも変えられる。
 // データの書き出しと取り込み（/admin/data）への入り口は、特権管理者にだけ出す
 import { useId, useState, type CSSProperties, type FormEvent } from 'react';
 import { Link } from 'react-router';
@@ -8,7 +8,7 @@ import { useAdminMember } from '@/components/RequireAdmin';
 import { LoadError, Loading } from '@/components/Status';
 import { TextField } from '@/components/TextField';
 import { db } from '@/lib/firebase';
-import { updateAccentColor, updateGroup, type GroupProfile } from '@/lib/group';
+import { isBoardEnabled, updateAccentColor, updateBoardEnabled, updateGroup, type GroupProfile } from '@/lib/group';
 import { LIMITS } from '@/lib/limits';
 import { ACCENT_PRESETS, DEFAULT_ACCENT, MIN_CONTRAST, contrastWithBackground, isUsableAccent, normalizeHex } from '@/lib/theme';
 import { useSession } from '@/session/SessionProvider';
@@ -24,8 +24,53 @@ export function SettingsPage() {
       <h1>設定</h1>
       {me.role === 'owner' ? <SettingsForm group={group} /> : <GroupSummary group={group} />}
       <AccentSettings group={group} />
+      <BoardSettings group={group} />
       {me.role === 'owner' && <DataLink />}
     </main>
+  );
+}
+
+/** 掲示板を使うかどうか。使わないときは、メニューから外し、URL を開いても出さない。書き込みは消さずに残す */
+function BoardSettings({ group }: { group: GroupProfile }) {
+  const { refresh } = useSession();
+  const enabled = isBoardEnabled(group);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ kind: 'done' | 'error'; text: string } | null>(null);
+
+  async function save(next: boolean) {
+    setBusy(true);
+    setMessage(null);
+    try {
+      await updateBoardEnabled(db, next);
+      await refresh();
+      setMessage({ kind: 'done', text: next ? '掲示板を使うようにしました。' : '掲示板を使わないようにしました。' });
+    } catch {
+      setMessage({ kind: 'error', text: '保存できませんでした。通信状況を確認して、もう一度お試しください。' });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="card" aria-labelledby="settings-board">
+      <h2 id="settings-board" className="card-title">
+        掲示板
+      </h2>
+      <p>
+        いまは、掲示板を<strong>{enabled ? '使っています' : '使っていません'}</strong>。
+      </p>
+      <p className="help">
+        使わないときは、メニューから掲示板が消え、メンバーは掲示板を見たり書いたりできなくなります。これまでの書き込みは消えずに残り、使うようにすると元どおり見られます。
+      </p>
+      {message && (
+        <p className={message.kind === 'done' ? 'notice' : 'error'} role={message.kind === 'done' ? 'status' : 'alert'}>
+          {message.text}
+        </p>
+      )}
+      <button type="button" className="button-secondary" disabled={busy} onClick={() => void save(!enabled)}>
+        {enabled ? '掲示板を使わない' : '掲示板を使う'}
+      </button>
+    </section>
   );
 }
 
