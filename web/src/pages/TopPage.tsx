@@ -1,5 +1,6 @@
 // トップページ。グループ名・管理者の名前・説明と、ログインのボタンを出す。誰でも見られる
-// メンバーには、ログインのボタンの代わりに、これからのイベントを出す
+// メンバーには、ログインのボタンの代わりに、これからのイベントを出す。
+// 一番下に、ヘルプへのリンクを出す（管理者には、管理者向けのヘルプも）
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
@@ -10,6 +11,7 @@ import { eventKeys } from '@/lib/eventKeys';
 import { upcomingEvents } from '@/lib/eventOrder';
 import { listPublishedEvents } from '@/lib/events';
 import { db } from '@/lib/firebase';
+import { isAdminRole } from '@/lib/membership';
 import { listMyRegistrations } from '@/lib/registrations';
 import { homePathFor } from '@/lib/session';
 import { useSession } from '@/session/SessionProvider';
@@ -103,6 +105,15 @@ export function TopPage() {
           )}
         </section>
       )}
+
+      <p className="top-help">
+        使い方は <Link to="/help">ヘルプ</Link> をご覧ください。
+        {session.kind === 'member' && isAdminRole(session.member.role) && (
+          <>
+            管理者の操作は <Link to="/admin/help">管理者向けのヘルプ</Link> にあります。
+          </>
+        )}
+      </p>
     </main>
   );
 }
