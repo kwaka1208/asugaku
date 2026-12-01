@@ -235,6 +235,7 @@ function SettingsForm({ group }: { group: GroupProfile }) {
   const [name, setName] = useState(group.name);
   const [description, setDescription] = useState(group.description);
   const [ownerName, setOwnerName] = useState(group.ownerName);
+  const [guestMessage, setGuestMessage] = useState(group.guestMessage ?? '');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ kind: 'done' | 'error'; text: string } | null>(null);
 
@@ -243,7 +244,12 @@ function SettingsForm({ group }: { group: GroupProfile }) {
     setBusy(true);
     setMessage(null);
     try {
-      await updateGroup(db, { name: name.trim(), description: description.trim(), ownerName: ownerName.trim() });
+      await updateGroup(db, {
+        name: name.trim(),
+        description: description.trim(),
+        ownerName: ownerName.trim(),
+        guestMessage: guestMessage.trim(),
+      });
       await refresh();
       setMessage({ kind: 'done', text: '保存しました。' });
     } catch {
@@ -274,6 +280,14 @@ function SettingsForm({ group }: { group: GroupProfile }) {
           maxLength={LIMITS.personName}
           required
           help="トップページに表示します。"
+        />
+        <TextField
+          label="ログインする前の人へのメッセージ"
+          value={guestMessage}
+          onChange={setGuestMessage}
+          maxLength={LIMITS.guestMessage}
+          multiline
+          help="Google でログインする前の人にだけ、トップページのグループの説明の下に表示します（メンバーや申し込み中の人には表示しません）。空にすると表示しません。https:// から始まる URL はリンクになります。"
         />
         <p className="help">
           グループ名と説明は、SNS でサイトのリンクを共有したときのタイトルと説明（OGP）にも使います。OGP は次の Deploy のときに反映されます。すぐに反映したいときは、GitHub の Actions で Deploy を実行してください。

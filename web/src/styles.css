@@ -466,6 +466,16 @@ input[type='radio'] {
 .description {
   white-space: pre-wrap;
 }
+/* ログインする前の人へのメッセージ。グループの説明との間に区切り線を入れる */
+.intro-divider {
+  width: 100%;
+  margin: 8px 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+.guest-message {
+  overflow-wrap: anywhere;
+}
 .more {
   margin: 0;
   color: var(--text-sub);
