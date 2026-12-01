@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
   <!--
-    あすか雑楽部の OGP 画像の元データ。custom/ogp.png はこの SVG から書き出す（PNG を直接直さない）。
+    あすか雑楽部オンラインの OGP 画像の元データ。custom/ogp.png はこの SVG から書き出す（PNG を直接直さない）。
     書体は Zen Maru Gothic（Google Fonts）。書き出し方は custom/README.md を参照
   -->
   <defs>
@@ -18,31 +18,51 @@
   <rect x="0" y="0" width="1200" height="14" fill="#0f6e8c"/>
 
   <!-- 左：グループ名と説明 -->
-  <g transform="translate(0 34)" font-family="'Zen Maru Gothic', 'Hiragino Maru Gothic ProN', 'IPAGothic', sans-serif">
-    <text x="84" y="250" font-size="110" font-weight="900" fill="#0f4f63" letter-spacing="4">あすか雑楽部</text>
-    <text x="88" y="326" font-size="36" font-weight="700" fill="#33403f">身近な IT を、雑多に、楽しく学ぶ会</text>
+  <g font-family="'Zen Maru Gothic', 'Hiragino Maru Gothic ProN', 'IPAGothic', sans-serif">
+    <text x="84" y="226" font-size="104" font-weight="900" fill="#0f4f63" letter-spacing="4">あすか雑楽部</text>
+    <text x="88" y="310" font-size="66" font-weight="900" fill="#0f6e8c" letter-spacing="10">オンライン</text>
+    <text x="88" y="382" font-size="34" font-weight="700" fill="#33403f">身近な IT を、雑多に、楽しく学ぶ会</text>
 
     <!-- テーマのタグ -->
     <g font-size="26" font-weight="700">
-      <rect x="86" y="380" width="84" height="52" rx="26" fill="#0f6e8c"/>
-      <text x="128" y="415" text-anchor="middle" fill="#ffffff">AI</text>
+      <rect x="86" y="428" width="84" height="52" rx="26" fill="#0f6e8c"/>
+      <text x="128" y="463" text-anchor="middle" fill="#ffffff">AI</text>
 
-      <rect x="184" y="380" width="200" height="52" rx="26" fill="#0f6e8c"/>
-      <text x="284" y="415" text-anchor="middle" fill="#ffffff">セキュリティ</text>
+      <rect x="184" y="428" width="200" height="52" rx="26" fill="#0f6e8c"/>
+      <text x="284" y="463" text-anchor="middle" fill="#ffffff">セキュリティ</text>
 
-      <rect x="398" y="380" width="128" height="52" rx="26" fill="#ffffff" stroke="#0f6e8c" stroke-width="3"/>
-      <text x="462" y="415" text-anchor="middle" fill="#0f6e8c">チェス</text>
+      <rect x="398" y="428" width="148" height="52" rx="26" fill="#ffffff" stroke="#0f6e8c" stroke-width="3"/>
+      <text x="472" y="463" text-anchor="middle" fill="#0f6e8c">デジタル</text>
 
-      <rect x="540" y="380" width="200" height="52" rx="26" fill="#ffffff" stroke="#0f6e8c" stroke-width="3"/>
-      <text x="640" y="415" text-anchor="middle" fill="#0f6e8c">カードゲーム</text>
+      <rect x="560" y="428" width="104" height="52" rx="26" fill="#ffffff" stroke="#0f6e8c" stroke-width="3"/>
+      <text x="612" y="463" text-anchor="middle" fill="#0f6e8c">雑学</text>
     </g>
   </g>
 
-  <!-- 右：テーマの絵（AI のチップ、鍵、チェスの駒、トランプ） -->
-  <circle cx="972" cy="318" r="208" fill="#dcebee"/>
+  <!-- 右：オンラインの集まりの絵（ビデオ会議の画面、AI のチップ、鍵、吹き出し） -->
+  <circle cx="964" cy="330" r="206" fill="#dcebee"/>
+
+  <!-- ノートパソコンとビデオ会議の画面 -->
+  <g transform="translate(790 262)" filter="url(#shadow)">
+    <rect x="20" y="0" width="300" height="196" rx="16" fill="#2d3a3c"/>
+    <rect x="34" y="14" width="272" height="168" rx="6" fill="#f3f7f8"/>
+    <!-- 参加者 4 人のタイル -->
+    <g>
+      <rect x="42" y="22" width="124" height="72" rx="6" fill="#cfe3e8"/>
+      <circle cx="104" cy="50" r="13" fill="#0f6e8c"/><path d="M80 90 a24 20 0 0 1 48 0 Z" fill="#0f6e8c"/>
+      <rect x="174" y="22" width="124" height="72" rx="6" fill="#f2dcb3"/>
+      <circle cx="236" cy="50" r="13" fill="#c98a2b"/><path d="M212 90 a24 20 0 0 1 48 0 Z" fill="#c98a2b"/>
+      <rect x="42" y="102" width="124" height="72" rx="6" fill="#f3d3cb"/>
+      <circle cx="104" cy="130" r="13" fill="#c8452f"/><path d="M80 170 a24 20 0 0 1 48 0 Z" fill="#c8452f"/>
+      <rect x="174" y="102" width="124" height="72" rx="6" fill="#dbe5d0"/>
+      <circle cx="236" cy="130" r="13" fill="#5b7f45"/><path d="M212 170 a24 20 0 0 1 48 0 Z" fill="#5b7f45"/>
+    </g>
+    <path d="M0 196 H340 l-14 22 a8 8 0 0 1 -7 4 H21 a8 8 0 0 1 -7 -4 Z" fill="#8a9ba0"/>
+    <rect x="140" y="196" width="60" height="7" rx="3" fill="#6f8085"/>
+  </g>
 
   <!-- AI のチップ -->
-  <g transform="translate(838 140) rotate(-8 70 70)" filter="url(#shadow)">
+  <g transform="translate(820 110) rotate(-8 60 60) scale(0.86)" filter="url(#shadow)">
     <g stroke="#0f4f63" stroke-width="8" stroke-linecap="round">
       <line x1="40" y1="0" x2="40" y2="18"/><line x1="70" y1="0" x2="70" y2="18"/><line x1="100" y1="0" x2="100" y2="18"/>
       <line x1="40" y1="122" x2="40" y2="140"/><line x1="70" y1="122" x2="70" y2="140"/><line x1="100" y1="122" x2="100" y2="140"/>
@@ -54,32 +74,16 @@
   </g>
 
   <!-- 鍵（セキュリティ） -->
-  <g transform="translate(1030 150) rotate(10 55 70)" filter="url(#shadow)">
+  <g transform="translate(1038 118) rotate(10 55 70) scale(0.86)" filter="url(#shadow)">
     <path d="M28 66 V44 a27 27 0 0 1 54 0 V66" fill="none" stroke="#8a9ba0" stroke-width="13" stroke-linecap="round"/>
     <rect x="8" y="60" width="94" height="80" rx="16" fill="#e0a43a"/>
     <circle cx="55" cy="94" r="11" fill="#7a5516"/>
     <rect x="50" y="98" width="10" height="22" rx="4" fill="#7a5516"/>
   </g>
 
-  <!-- チェスの駒（ポーン） -->
-  <g transform="translate(846 336) rotate(-4 60 90)" filter="url(#shadow)">
-    <circle cx="60" cy="38" r="30" fill="#2d3a3c"/>
-    <path d="M40 64 H80 L74 80 H46 Z" fill="#2d3a3c"/>
-    <path d="M48 80 H72 C74 112 84 132 96 146 H24 C36 132 46 112 48 80 Z" fill="#2d3a3c"/>
-    <rect x="12" y="144" width="96" height="22" rx="8" fill="#2d3a3c"/>
-  </g>
-
-  <!-- トランプ -->
-  <g transform="translate(944 326)" filter="url(#shadow)">
-    <g transform="translate(-6 0) rotate(-16 60 85)">
-      <rect x="0" y="0" width="120" height="170" rx="14" fill="#ffffff" stroke="#d6cbb5" stroke-width="2"/>
-      <text x="16" y="38" font-family="'DejaVu Sans', sans-serif" font-size="28" font-weight="700" fill="#2d3a3c">A</text>
-      <path d="M60 62 C60 62 34 84 34 102 a14 14 0 0 0 24 10 L54 128 H66 L62 112 a14 14 0 0 0 24 -10 C86 84 60 62 60 62 Z" fill="#2d3a3c"/>
-    </g>
-    <g transform="translate(70 22) rotate(9 60 85)">
-      <rect x="0" y="0" width="120" height="170" rx="14" fill="#ffffff" stroke="#d6cbb5" stroke-width="2"/>
-      <text x="16" y="38" font-family="'DejaVu Sans', sans-serif" font-size="28" font-weight="700" fill="#c8452f">K</text>
-      <path d="M60 122 C40 106 32 94 32 82 a15 15 0 0 1 28 -8 a15 15 0 0 1 28 8 C88 94 80 106 60 122 Z" fill="#c8452f"/>
-    </g>
+  <!-- 吹き出し（雑学・気になること） -->
+  <g transform="translate(936 172) rotate(-4 44 34)" filter="url(#shadow)">
+    <path d="M10 0 H78 a10 10 0 0 1 10 10 V52 a10 10 0 0 1 -10 10 H34 L18 78 V62 H10 a10 10 0 0 1 -10 -10 V10 a10 10 0 0 1 10 -10 Z" fill="#ffffff" stroke="#d6cbb5" stroke-width="2"/>
+    <text x="44" y="46" text-anchor="middle" font-family="'Zen Maru Gothic', sans-serif" font-size="34" font-weight="900" fill="#c8452f">?!</text>
   </g>
 </svg>
