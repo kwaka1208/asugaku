@@ -132,7 +132,7 @@ GitHub と Firebase の画面で設定できれば、セットアップできま
 > [!IMPORTANT]
 > データベースは、必ずこの手順で先に作ってください。作らないまま Deploy が動くと、データベースが米国（`nam5`）に作られてしまいます。
 
-4. プロジェクトの概要の横の歯車 → **プロジェクトの設定** → **全般** の下にある **マイアプリ** で、ウェブアプリ（`</>` のアイコン）を追加します。Firebase Hosting の設定は不要です。
+4. プロジェクトの概要の下の歯車（**プロジェクトの設定**）→ **全般** の下にある **マイアプリ** で、ウェブアプリ（`</>` のアイコン）を追加します。Firebase Hosting の設定は不要です。
 5. 表示された `firebaseConfig` の `apiKey`・`authDomain`・`projectId`・`appId` の 4 つを控えておきます（手順 6 で使います）。これらは公開してよい値です。
 
 ### 3. ログインを許可するドメインを登録する
@@ -154,7 +154,7 @@ GitHub Actions が Firestore を読み書きするための鍵を作ります。
 | Firebase ルール管理者（`roles/firebaserules.admin`） | セキュリティルールのデプロイ |
 | Cloud Datastore インデックス管理者（`roles/datastore.indexAdmin`） | インデックスのデプロイ |
 | Cloud Datastore ユーザー（`roles/datastore.user`） | メールの送信と、送ったことの記録 |
-| Service Usage ユーザー（`roles/serviceusage.serviceUsageConsumer`） | Firestore の API が有効か確かめる |
+| Service Usage コンシューマー（`roles/serviceusage.serviceUsageConsumer`） | Firestore の API が有効か確かめる |
 
 4. 作成したサービスアカウントを開き、**鍵** タブ → **鍵を追加** → **新しい鍵を作成** → **JSON** を選びます。JSON ファイルがダウンロードされます。
 
