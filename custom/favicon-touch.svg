@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <!--
+    あすか雑楽部オンラインのホーム画面のアイコンの元データ。custom/favicon.png はこの SVG から書き出す（512×512）。
+    この SVG は公開しない（公開するのは favicon.svg と favicon.png）
+  -->
+  <rect width="512" height="512" fill="#0f6e8c"/>
+  <path d="M132 120 H380 a52 52 0 0 1 52 52 V300 a52 52 0 0 1 -52 52 H244 L160 420 V352 H132 a52 52 0 0 1 -52 -52 V172 a52 52 0 0 1 52 -52 Z" fill="#f6f0e4"/>
+  <circle cx="176" cy="236" r="30" fill="#0f6e8c"/>
+  <circle cx="256" cy="236" r="30" fill="#e0a43a"/>
+  <circle cx="336" cy="236" r="30" fill="#0f6e8c"/>
+</svg>
