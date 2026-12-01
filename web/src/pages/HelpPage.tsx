@@ -10,7 +10,7 @@ import joinImg from '@/assets/help/join.jpg';
 import membersImg from '@/assets/help/members.jpg';
 import mypageImg from '@/assets/help/mypage.jpg';
 import topImg from '@/assets/help/top.jpg';
-import { HelpPage as HelpLayout, Shot, type HelpTopic } from '@/components/Help';
+import { HelpPage as HelpLayout, Shot, Shots, type HelpTopic } from '@/components/Help';
 import { Loading } from '@/components/Status';
 import { isBoardEnabled } from '@/lib/group';
 import { isAdminRole } from '@/lib/membership';
@@ -51,8 +51,10 @@ const topics: HelpTopic[] = [
           メニューの <strong>イベント</strong> で、これからのイベントと過去のイベントを見られます。イベントを開いて{' '}
           <strong>申し込む</strong> を押すと、申し込めます。
         </p>
-        <Shot src={eventsImg} alt="イベントの一覧。申し込んだイベントには「申込済み」、申し込めるイベントには「受付中」と表示される" />
-        <Shot src={eventDetailImg} alt="イベントの画面。日時、会場、定員、締切と、申し込むのボタン" />
+        <Shots>
+          <Shot src={eventsImg} alt="イベントの一覧。申し込んだイベントには「申込済み」、申し込めるイベントには「受付中」と表示される" />
+          <Shot src={eventDetailImg} alt="イベントの画面。日時、会場、定員、締切と、申し込むのボタン" />
+        </Shots>
         <ul>
           <li>申し込めるのは、締切までです。定員に達したイベントには申し込めません。</li>
           <li>申し込むと「お申し込みを受け付けました」というメールが届きます。開催の前日には、リマインドのメールが届きます。</li>
