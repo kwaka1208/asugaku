@@ -1119,6 +1119,28 @@ details[open] summary {
   color: #fff;
   font-weight: 700;
 }
+/* Markdown の欄の、ラベルと「書く・プレビュー」の切り替え */
+.field-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.segmented-small button {
+  padding: 4px 12px;
+  font-size: 13px;
+}
+.markdown-preview {
+  padding: 10px 12px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-field);
+  background: var(--card);
+}
+.markdown-preview-empty {
+  margin: 0;
+  color: var(--text-sub);
+}
 .tag-row {
   display: flex;
   flex-wrap: wrap;

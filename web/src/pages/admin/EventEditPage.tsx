@@ -179,8 +179,9 @@ function EventForm({ event, onlineAccess = '' }: { event: EventDoc | null; onlin
           onChange={set('body')}
           maxLength={LIMITS.eventBody}
           multiline
+          markdown
           rows={10}
-          help="Markdown で書けます（見出しは ##、箇条書きは - など）。"
+          help="Markdown で書けます（見出しは ##、箇条書きは - など）。「プレビュー」で表示を確かめられます。"
         />
         <label className="checkbox">
           <input type="checkbox" checked={values.published} onChange={(e) => set('published')(e.target.checked)} />
