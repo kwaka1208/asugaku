@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <!-- あすか雑楽部オンラインのファビコン（ブラウザのタブ）。OGP 画像の色で、オンラインで話す吹き出し -->
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="#0f6e8c"/>
+  <path d="M16 14 H48 a7 7 0 0 1 7 7 V38 a7 7 0 0 1 -7 7 H30 L19 54 V45 H16 a7 7 0 0 1 -7 -7 V21 a7 7 0 0 1 7 -7 Z" fill="#f6f0e4"/>
+  <circle cx="22" cy="29.5" r="4" fill="#0f6e8c"/>
+  <circle cx="32" cy="29.5" r="4" fill="#e0a43a"/>
+  <circle cx="42" cy="29.5" r="4" fill="#0f6e8c"/>
+</svg>
