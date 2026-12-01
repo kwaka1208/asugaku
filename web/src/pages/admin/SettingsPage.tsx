@@ -271,7 +271,8 @@ function SettingsForm({ group }: { group: GroupProfile }) {
           onChange={setDescription}
           maxLength={LIMITS.groupDescription}
           multiline
-          help="トップページに表示します。Markdown で書けます（見出しは ##、箇条書きは - など）。"
+          markdown
+          help="トップページに表示します。Markdown で書けます（見出しは ##、箇条書きは - など）。「プレビュー」で表示を確かめられます。"
         />
         <TextField
           label="管理者の名前"

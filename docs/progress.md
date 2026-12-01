@@ -271,6 +271,7 @@
 - グループの説明を Markdown で書けるようにした。トップページでは、イベントの本文と同じ `Markdown` コンポーネント（marked と DOMPurify）で表示する。設定とグループ作成の入力欄、管理者向けのヘルプ、README に書けることを足した
 - イベントの本文は、もとから Markdown で書ける
 - OGP の説明（`og:description`）は、Markdown を HTML にしてからタグを外した文にする（`scripts/lib/ogp.ts` の `markdownToText`）。`##` や `**` が SNS にそのまま出ないように
+- Markdown で書く欄（イベントの本文、グループの説明）に、「書く」と「プレビュー」の切り替えを付けた（`TextField` の `markdown`）。プレビューは、表示する画面と同じ `Markdown` コンポーネントで出す
 - 版を `v1.1` にした
 - 確かめたこと：単体テスト（`tests/unit/ogp.test.ts`）、エミュレーターと Playwright で、見出し・強調・リンク・箇条書きを入れた説明がトップページに表示されること
 
