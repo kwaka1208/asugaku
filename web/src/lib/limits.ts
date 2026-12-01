@@ -2,6 +2,8 @@
 export const LIMITS = {
   groupName: 100,
   groupDescription: 2000,
+  /** ログインする前の人にだけ出すメッセージ */
+  guestMessage: 2000,
   personName: 100,
   reason: 1000,
   eventTitle: 100,

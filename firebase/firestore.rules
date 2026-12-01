@@ -103,10 +103,10 @@ service cloud.firestore {
         && request.resource.data.createdAt == request.time
         && getAfter(memberPath(request.auth.uid)).data.role == 'owner';
 
-      // 特権管理者だけが、名前・説明・表示する管理者名を変えられる
+      // 特権管理者だけが、名前・説明・表示する管理者名・ログイン前に出すメッセージを変えられる
       allow update: if isOwner()
         && validGroup(request.resource.data)
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'description', 'ownerName']);
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'description', 'ownerName', 'guestMessage']);
 
       // 管理者（特権管理者を含む）が、テーマカラーを変える・消す。コントラストは画面で確かめる
       // 管理者（特権管理者を含む）が、掲示板を使うかどうかを切り替える
@@ -125,10 +125,12 @@ service cloud.firestore {
 
       allow delete: if false;
 
+      // guestMessage（ログインする前の人にだけトップページに出すメッセージ）は、ないこともある
       function validGroup(d) {
         return text(d.name, 1, 100)
           && text(d.description, 0, 2000)
-          && text(d.ownerName, 1, 100);
+          && text(d.ownerName, 1, 100)
+          && (!('guestMessage' in d) || text(d.guestMessage, 0, 2000));
       }
     }
 

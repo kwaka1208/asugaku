@@ -241,6 +241,15 @@ describe('グループの情報', () => {
   it('特権管理者でも名前を空にはできない', async () => {
     await assertFails(updateGroup(userDb('owner'), { ...GROUP, name: '' }));
   });
+
+  it('ログインする前の人へのメッセージは、特権管理者が書ける（空でもよく、上限を超えられない）', async () => {
+    await assertSucceeds(updateGroup(userDb('owner'), { ...GROUP, guestMessage: '見学したい方は、お気軽にどうぞ。' }));
+    expect((await getDoc(doc(guestDb(), 'group', 'profile'))).data()?.guestMessage).toBe('見学したい方は、お気軽にどうぞ。');
+    await assertSucceeds(updateGroup(userDb('owner'), { ...GROUP, guestMessage: '' }));
+    await assertFails(updateGroup(userDb('owner'), { ...GROUP, guestMessage: 'あ'.repeat(2001) }));
+    await assertFails(updateDoc(doc(userDb('owner'), 'group', 'profile'), { guestMessage: 123 }));
+    await assertFails(updateGroup(userDb('admin'), { ...GROUP, guestMessage: '管理者は書けない' }));
+  });
 });
 
 // ---------------------------------------------------------------------------

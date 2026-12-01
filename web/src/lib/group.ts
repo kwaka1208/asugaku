@@ -12,6 +12,8 @@ export interface GroupProfile {
   createdAt: Timestamp | null;
   /** 管理者が選んだテーマカラー（#rrggbb）。選んでいなければ undefined（標準の色） */
   accentColor?: string;
+  /** ログインする前の人にだけ、トップページのグループの説明の下に出すメッセージ。書いていなければ undefined か空 */
+  guestMessage?: string;
   /** 掲示板を使うか。この項目がない古いグループは、使うものとする（isBoardEnabled） */
   boardEnabled?: boolean;
 }
@@ -65,8 +67,8 @@ export async function createGroup(
   await batch.commit();
 }
 
-/** グループの情報を変える（特権管理者だけ） */
-export async function updateGroup(db: Firestore, group: GroupInput): Promise<void> {
+/** グループの情報を変える（特権管理者だけ）。guestMessage を渡したときは、ログイン前に出すメッセージも変える */
+export async function updateGroup(db: Firestore, group: GroupInput & { guestMessage?: string }): Promise<void> {
   await updateDoc(groupRef(db), { ...group });
 }
 
