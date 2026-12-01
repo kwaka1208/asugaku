@@ -124,7 +124,7 @@ GitHub と Firebase の画面で設定できれば、セットアップできま
 ### 2. Firebase のプロジェクトを作る
 
 1. [Firebase コンソール](https://console.firebase.google.com/)で **プロジェクトを作成** します。Google アナリティクスは不要です。
-2. **Authentication** を開いて **始める** を押し、**ログイン方法** タブで **Google** を有効にします。
+2. **セキュリティ** → **Authentication** を開いて **始める** を押し、**ログイン方法** タブで **Google** を有効にします。
 3. **Firestore Database** を開いて **データベースの作成** を押します。
    - ロケーションは **asia-northeast1（東京）** などを選びます。あとから変えられません。
    - モードは **本番環境モード** を選びます。ルールは Deploy のときに自動で設定されます。
