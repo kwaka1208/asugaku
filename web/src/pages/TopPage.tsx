@@ -1,4 +1,4 @@
-// トップページ。グループ名・管理者の名前・説明と、ログインのボタンを出す。誰でも見られる
+// トップページ。グループ名・管理者の名前・説明（Markdown）と、ログインのボタンを出す。誰でも見られる
 // メンバーには、ログインのボタンの代わりに、これからのイベントを出す。
 // 一番下に、ヘルプへのリンクを出す（管理者には、管理者向けのヘルプも）。
 // ログインする前の人には、特権管理者が書いたメッセージ（guestMessage）を、説明の下に区切り線を入れて出す
@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { EventList } from '@/components/EventList';
 import { LoginButton } from '@/components/LoginButton';
+import { Markdown } from '@/components/Markdown';
 import { LoadError, Loading } from '@/components/Status';
 import { eventKeys } from '@/lib/eventKeys';
 import { upcomingEvents } from '@/lib/eventOrder';
@@ -59,7 +60,7 @@ export function TopPage() {
       <section className="intro">
         <h1>{group.name}</h1>
         <p className="owner">管理者：{group.ownerName}</p>
-        {group.description && <p className="description">{group.description}</p>}
+        {group.description && <Markdown text={group.description} className="group-description" />}
         {session.kind === 'guest' && group.guestMessage?.trim() && (
           <>
             <hr className="intro-divider" />

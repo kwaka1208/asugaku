@@ -266,6 +266,14 @@
 - ヘルプページにスクリーンショットを入れた（`web/src/assets/help/`）。撮り直すときは `npm run help:screenshots`（`scripts/help-screenshots.ts`。エミュレーターに見本のデータを入れ、スマホの幅で撮る。`playwright-core` を使い、ブラウザは Chrome か `CHROMIUM_PATH`）
 - 版を `v1.0` にした。版はメジャーとマイナーの 2 つの数字で表し、フッターに出す（`package.json` の `version` から、ビルドのときに埋め込む）。タグとリリースも `v1.0` の形で付ける。作り直す前の旧版は `v0` と呼ぶことにした（これまでの文書の「旧版（v1）」を直した）
 
+## グループの説明の Markdown、v1.1
+
+- グループの説明を Markdown で書けるようにした。トップページでは、イベントの本文と同じ `Markdown` コンポーネント（marked と DOMPurify）で表示する。設定とグループ作成の入力欄、管理者向けのヘルプ、README に書けることを足した
+- イベントの本文は、もとから Markdown で書ける
+- OGP の説明（`og:description`）は、Markdown を HTML にしてからタグを外した文にする（`scripts/lib/ogp.ts` の `markdownToText`）。`##` や `**` が SNS にそのまま出ないように
+- 版を `v1.1` にした
+- 確かめたこと：単体テスト（`tests/unit/ogp.test.ts`）、エミュレーターと Playwright で、見出し・強調・リンク・箇条書きを入れた説明がトップページに表示されること
+
 ## 後回しにしていること
 
 - ポップアップでのログインは、利用者が手元で確かめる必要がある（拡張機能からは操作できないため）

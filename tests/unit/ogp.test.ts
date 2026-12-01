@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { escapeHtml, ogpTags, resolveImageUrl, summarize } from '../../scripts/lib/ogp';
+import { escapeHtml, markdownToText, ogpTags, resolveImageUrl, summarize } from '../../scripts/lib/ogp';
 
 const siteUrl = 'https://example.github.io/asugaku';
 
@@ -11,6 +11,21 @@ describe('summarize', () => {
   it('長ければ上限の文字数に縮め、末尾を「…」にする', () => {
     expect(summarize('あ'.repeat(10), 5)).toBe('ああああ…');
     expect(summarize('あ'.repeat(5), 5)).toBe('あああああ');
+  });
+});
+
+describe('markdownToText', () => {
+  it('見出し・強調・リンク・箇条書きの記号を取り除く', () => {
+    const md = '## はじめに\n**月に 1 回**、[公民館](https://example.com)で集まります。\n\n- 初心者歓迎\n- 見学できます';
+    expect(summarize(markdownToText(md))).toBe('はじめに 月に 1 回、公民館で集まります。 初心者歓迎 見学できます');
+  });
+
+  it('Markdown でない文は、そのまま残す', () => {
+    expect(summarize(markdownToText('AI と\nセキュリティを学ぶ会'))).toBe('AI と セキュリティを学ぶ会');
+  });
+
+  it('記号の文字（& や <）は元の文字に戻す', () => {
+    expect(summarize(markdownToText('Q&A と <参加> の案内'))).toBe('Q&A と <参加> の案内');
   });
 });
 
