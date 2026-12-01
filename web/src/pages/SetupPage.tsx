@@ -83,7 +83,7 @@ function SetupForm({ user }: { user: SignedInUser }) {
           onChange={setDescription}
           maxLength={LIMITS.groupDescription}
           multiline
-          help="トップページに表示します。"
+          help="トップページに表示します。Markdown で書けます（見出しは ##、箇条書きは - など）。"
         />
         <TextField
           label="管理者の名前"

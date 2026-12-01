@@ -1,4 +1,4 @@
-// イベントの本文（Markdown）を HTML にする。管理者が書いた文でも、危ないタグや属性は DOMPurify で取り除く
+// イベントの本文とグループの説明（Markdown）を HTML にする。管理者が書いた文でも、危ないタグや属性は DOMPurify で取り除く
 import DOMPurify from 'dompurify';
 import { marked } from 'marked';
 
