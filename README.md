@@ -110,7 +110,9 @@ GitHub と Firebase の画面で設定できれば、セットアップできま
 ### 1. テンプレートからリポジトリを作る
 
 1. [kwaka1208/fireside](https://github.com/kwaka1208/fireside) を開き、右上の **Use this template** → **Create a new repository** を選びます。
-2. リポジトリ名（例：`events`）を入れ、**Public** を選んで作成します。
+2. リポジトリ名（例：`events`）を入れ、**Public** を選びます。
+3. **Choose hash algorithm** があるときは、**SHA-1** を選びます（既定のまま）。SHA-256 を選ぶと、作るときに「We were unable to clone kwaka1208/fireside's contents」と出て失敗します。fireside は SHA-1 のリポジトリで、Git は SHA-1 と SHA-256 のリポジトリのあいだで中身をやり取りできないためです。作れたとしても、本体の更新（[本体を更新する](#本体を更新する)）を取り込めません。
+4. **Create repository** を押して作成します。
 
 > [!NOTE]
 > 「Fork」ではなく「Use this template」を使ってください。フォークしたリポジトリでは、Actions が最初は動きません。
@@ -472,6 +474,7 @@ GitHub の画面だけで済ませたい場合は、README などに 1 行足し
 
 | 症状 | 原因と対処 |
 |---|---|
+| Use this template で作ると「We were unable to clone kwaka1208/fireside's contents」と出る | Choose hash algorithm で SHA-256 を選んでいます。できかけのリポジトリを削除し、SHA-1 を選んで作り直してください（セットアップの手順 1） |
 | ログインのポップアップがすぐ閉じる | 承認済みドメインに `ユーザー名.github.io`（または独自ドメイン）がありません（セットアップの手順 3） |
 | スマートフォンで、ログインのボタンを押すと白い画面（`〜.firebaseapp.com`）のまま進まない | LINE や Instagram、Google アプリなどの中のブラウザで開いています。こうしたブラウザでは Google のログインがうまくいきません。Safari や Chrome で開き直してください。サイトも、アプリの中のブラウザだと分かったときは、ログインのボタンの上に開き直し方を出します |
 | ログインのボタンを押しても何も起きない | ブラウザがポップアップをブロックしています。アドレスバーの表示からポップアップを許可してください |
