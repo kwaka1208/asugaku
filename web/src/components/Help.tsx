@@ -9,13 +9,20 @@ export interface HelpTopic {
   body: ReactNode;
 }
 
-/** スクリーンショット。スマホの幅で撮った画面を、枠を付けて出す */
+/** スクリーンショット。スマホの幅で撮った画面を、枠を付けて小さめに出す。押すと元の大きさで開く */
 export function Shot({ src, alt }: { src: string; alt: string }) {
   return (
     <figure className="help-shot">
-      <img src={src} alt={alt} loading="lazy" decoding="async" />
+      <a href={src} target="_blank" rel="noopener noreferrer" title="押すと大きく表示します">
+        <img src={src} alt={alt} loading="lazy" decoding="async" />
+      </a>
     </figure>
   );
+}
+
+/** 画像を横に並べる（同じ説明に 2 枚あるとき） */
+export function Shots({ children }: { children: ReactNode }) {
+  return <div className="help-shots">{children}</div>;
 }
 
 export function HelpPage({ title, lead, topics, footer }: { title: string; lead: ReactNode; topics: HelpTopic[]; footer?: ReactNode }) {

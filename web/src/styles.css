@@ -430,13 +430,33 @@ input[type='radio'] {
 .help-shot {
   margin: 0 0 1em;
 }
+/* 画面のスクリーンショットは、縦に長くならないよう小さめに出す。押すと元の大きさで開く */
 .help-shot img {
   display: block;
   width: 100%;
-  max-width: 260px;
+  max-width: 200px;
   height: auto;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: 10px;
+}
+.help-shot a {
+  display: inline-block;
+}
+/* 同じ説明に画像が 2 枚あるときは、横に並べる */
+.help-shots {
+  display: flex;
+  gap: 12px;
+  margin: 0 0 1em;
+}
+/* スマホの幅でも 2 枚が横に並ぶよう、狭いときは縮める */
+.help-shots .help-shot {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 200px;
+  margin: 0;
+}
+.help-shots .help-shot a {
+  display: block;
 }
 .help-toc ol {
   margin: 0;
