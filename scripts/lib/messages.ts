@@ -35,6 +35,56 @@ export function applicationsMail(groupName: string, siteUrl: string, applicants:
   };
 }
 
+/** イベントへの申込の通知に載せる内容 */
+export interface RegistrationSummary {
+  eventId: string;
+  eventTitle: string;
+  realName: string;
+  nickname: string;
+}
+
+/** 管理者宛て：その回に見つかったイベントへの新しい申込を、イベントごとにまとめて知らせる */
+export function registrationsMail(groupName: string, siteUrl: string, registrations: RegistrationSummary[]): Mail {
+  const lines: string[] = [];
+  for (const [eventId, regs] of groupBy(registrations, (r) => r.eventId)) {
+    lines.push(`■ ${regs[0].eventTitle}`, ...regs.map((r) => `- ${r.realName}（${r.nickname}）`));
+    lines.push(`申込者の一覧：${pageUrl(siteUrl, `/admin/events/${eventId}`)}`, '');
+  }
+  return {
+    subject: `【${groupName}】イベントへの新しい申込が ${registrations.length} 件あります`,
+    text: [`${groupName} のイベントに、新しい申込がありました。`, '', ...lines].join('\n'),
+  };
+}
+
+/** 掲示板の通知に載せる内容 */
+export interface PostSummary {
+  topicId: string;
+  topicTitle: string;
+  /** 話題を立てたのか、返信したのか */
+  kind: 'topic' | 'reply';
+  nickname: string;
+  body: string;
+}
+
+/** 通知に載せる書き込みの抜粋の長さ */
+export const POST_EXCERPT_LENGTH = 100;
+
+/** 管理者宛て：その回に見つかった掲示板の新しい書き込みを、話題ごとにまとめて知らせる */
+export function boardMail(groupName: string, siteUrl: string, posts: PostSummary[]): Mail {
+  const lines: string[] = [];
+  for (const [topicId, items] of groupBy(posts, (p) => p.topicId)) {
+    lines.push(`■ ${items[0].topicTitle}`);
+    for (const p of items) {
+      lines.push(`- ${p.nickname}（${p.kind === 'topic' ? '新しい話題' : '返信'}）`, `  ${indent(excerpt(p.body))}`);
+    }
+    lines.push(pageUrl(siteUrl, `/board/${topicId}`), '');
+  }
+  return {
+    subject: `【${groupName}】掲示板に新しい書き込みが ${posts.length} 件あります`,
+    text: [`${groupName} の掲示板に、新しい書き込みがありました。`, '', ...lines].join('\n'),
+  };
+}
+
 /** 本人宛て：参加が承認されたことを知らせる */
 export function welcomeMail(groupName: string, siteUrl: string, nickname: string): Mail {
   return {
@@ -157,4 +207,21 @@ export function reminderMail(groupName: string, siteUrl: string, event: EventSum
 /** 理由が複数行のとき、2 行目以降を箇条書きの中にそろえる */
 function indent(text: string): string {
   return text.trim().replace(/\r?\n/g, '\n  ');
+}
+
+/** 長い書き込みは、先頭だけにする */
+function excerpt(text: string): string {
+  const t = text.trim();
+  const chars = [...t];
+  return chars.length > POST_EXCERPT_LENGTH ? `${chars.slice(0, POST_EXCERPT_LENGTH).join('')}…` : t;
+}
+
+/** 出てきた順を保って、キーごとにまとめる */
+function groupBy<T>(items: T[], key: (item: T) => string): Map<string, T[]> {
+  const groups = new Map<string, T[]>();
+  for (const item of items) {
+    const k = key(item);
+    groups.set(k, [...(groups.get(k) ?? []), item]);
+  }
+  return groups;
 }

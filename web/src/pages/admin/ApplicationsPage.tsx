@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useAdminMember } from '@/components/RequireAdmin';
 import { Loading, LoadError } from '@/components/Status';
+import { noticeKeys } from '@/components/useNotices';
 import { db } from '@/lib/firebase';
 import { formatDateTime } from '@/lib/format';
 import {
@@ -54,7 +55,12 @@ function ApplicationItem({ application, canApproveAsAdmin }: ApplicationItemProp
   const [confirmingDelete, setConfirmingDelete] = useState(false);
 
   // 失敗したときも読み直す（ほかの管理者が先に承認・削除していることがあるため）
-  const refetch = () => queryClient.invalidateQueries({ queryKey: applicationsKey });
+  const refetch = () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: applicationsKey }),
+      // メニューの件数も読み直す
+      queryClient.invalidateQueries({ queryKey: noticeKeys.applications }),
+    ]);
   const approve = useMutation({ mutationFn: () => approveApplication(db, application, role), onSettled: refetch });
   const remove = useMutation({ mutationFn: () => deleteApplication(db, application.uid), onSettled: refetch });
   const busy = approve.isPending || remove.isPending;

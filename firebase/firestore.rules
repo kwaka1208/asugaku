@@ -668,10 +668,12 @@ service cloud.firestore {
 
     // ------------------------------------------------------------------
     // registrations の collectionGroup 検索：マイページで自分の申込を探す。
-    // where('uid', '==', 自分の uid) で絞り込んで読む
+    // where('uid', '==', 自分の uid) で絞り込んで読む。
+    // 管理者は、すべての申込を読める（新しい申込をメニューのバッジで知らせるため）
     // ------------------------------------------------------------------
     match /{path=**}/registrations/{uid} {
       allow read: if signedIn() && resource.data.uid == request.auth.uid;
+      allow read: if isAdmin();
       // 新しい uid に移したメンバーが、元の uid の申込を探す
       allow read: if signedIn() && resource.data.uid == get(relinkPath(request.auth.uid)).data.oldUid;
     }

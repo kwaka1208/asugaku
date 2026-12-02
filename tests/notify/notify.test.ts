@@ -3,10 +3,11 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { deleteApp, initializeApp } from 'firebase-admin/app';
 import { Timestamp, getFirestore } from 'firebase-admin/firestore';
-import type { Mail } from '../../scripts/lib/messages';
+import { POST_EXCERPT_LENGTH, type Mail } from '../../scripts/lib/messages';
 import {
   MAX_CONSECUTIVE_FAILURES,
   MAX_MAIL_ATTEMPTS,
+  SETTLE_MS,
   runNotify,
   type NotifyOptions,
   type Recipient,
@@ -601,6 +602,220 @@ describe('問い合わせの通知', () => {
     ]);
     expect(result.notifiedInquiries).toBe(1);
     expect((await data('inquiries/q1'))?.notifiedAt).toBeUndefined();
+  });
+});
+
+describe('イベントへの申込の通知', () => {
+  const now = new Date('2026-12-01T12:00:00+09:00');
+  const startAt = new Date('2026-12-05T10:00:00+09:00');
+  /** 前の回に送ったところ。これより後の申込を知らせる */
+  const since = Timestamp.fromMillis(now.getTime() - 60 * 60 * 1000);
+  let minute = 0;
+  /** since より後、now より前の日時を、書いた順に進める */
+  const recent = () => Timestamp.fromMillis(since.toMillis() + ++minute * 60_000);
+
+  async function addEvent(id: string, extra: Record<string, unknown> = {}) {
+    await db.doc(`events/${id}`).set({
+      title: `${id} のイベント`,
+      body: '',
+      startAt: Timestamp.fromDate(startAt),
+      endAt: Timestamp.fromMillis(startAt.getTime() + 2 * 60 * 60 * 1000),
+      deadlineAt: Timestamp.fromDate(startAt),
+      venue: '公民館',
+      address: '',
+      capacity: null,
+      published: true,
+      registrationCount: 0,
+      createdAt: nextTime(),
+      updatedAt: nextTime(),
+      ...extra,
+    });
+  }
+
+  async function addRegistration(eventId: string, uid: string, createdAt: Timestamp) {
+    await db.doc(`events/${eventId}/registrations/${uid}`).set({
+      uid,
+      realName: `${uid} 本名`,
+      nickname: `${uid} さん`,
+      email: `${uid}@example.org`,
+      createdAt,
+      // 本人への受付メールは送り終えたことにして、管理者への通知だけを見る
+      confirmedAt: createdAt,
+    });
+  }
+
+  beforeEach(async () => {
+    minute = 0;
+    await addEvent('e1');
+    await addEvent('e2');
+  });
+
+  it('初めての回は、それまでの申込を知らせずに、今から数え始める', async () => {
+    await addRegistration('e1', 'alice', recent());
+    const { sent, send } = sender();
+    await run({ send, now });
+    expect(sent).toEqual([]);
+    expect((await data('group/notify'))?.registrationsCheckedAt.toMillis()).toBe(now.getTime() - SETTLE_MS);
+  });
+
+  it('前の回より後の申込を、イベントごとにまとめて管理者全員に 1 通ずつ送り、次の回では送らない', async () => {
+    await db.doc('group/notify').set({ registrationsCheckedAt: since, boardCheckedAt: since });
+    await addRegistration('e1', 'old', Timestamp.fromMillis(since.toMillis() - 1));
+    await addRegistration('e1', 'alice', recent());
+    await addRegistration('e2', 'bob', recent());
+    await addRegistration('e1', 'carol', recent());
+    const { sent, send } = sender();
+
+    const result = await run({ send, now });
+    expect(sent.map((s) => s.to.email)).toEqual(['owner@example.org', 'admin@example.org']);
+    const { subject, text } = sent[0].mail;
+    expect(subject).toBe('【テストの会】イベントへの新しい申込が 3 件あります');
+    expect(text).toContain('■ e1 のイベント\n- alice 本名（alice さん）\n- carol 本名（carol さん）');
+    expect(text).toContain(`${siteUrl}/admin/events/e1`);
+    expect(text).toContain('■ e2 のイベント\n- bob 本名（bob さん）');
+    expect(text).not.toContain('old');
+    expect(result.notifiedRegistrations).toBe(3);
+
+    await run({ send, now: new Date(now.getTime() + 60 * 60 * 1000) });
+    expect(sent).toHaveLength(2);
+  });
+
+  it('直前の 1 分に書かれた申込は、次の回に回す', async () => {
+    await db.doc('group/notify').set({ registrationsCheckedAt: since });
+    await addRegistration('e1', 'alice', Timestamp.fromMillis(now.getTime() - 10_000));
+    const { sent, send } = sender();
+    await run({ send, now });
+    expect(sent).toEqual([]);
+    await run({ send, now: new Date(now.getTime() + 60 * 60 * 1000) });
+    expect(sent.map((s) => s.to.email)).toEqual(['owner@example.org', 'admin@example.org']);
+  });
+
+  it('管理者自身の申込は、その人宛てには載せない', async () => {
+    await db.doc('group/notify').set({ registrationsCheckedAt: since });
+    await addRegistration('e1', 'admin', recent());
+    const { sent, send } = sender();
+    await run({ send, now });
+    expect(sent.map((s) => s.to.email)).toEqual(['owner@example.org']);
+  });
+
+  it('誰にも届かなければ、次の回に送り直す', async () => {
+    await db.doc('group/notify').set({ registrationsCheckedAt: since });
+    await addRegistration('e1', 'alice', recent());
+    const failing = sender(['owner@example.org', 'admin@example.org']);
+    const result = await run({ send: failing.send, now });
+    expect(result.notifiedRegistrations).toBe(0);
+    expect((await data('group/notify'))?.registrationsCheckedAt.toMillis()).toBe(since.toMillis());
+
+    const { sent, send } = sender();
+    await run({ send, now });
+    expect(sent.map((s) => s.to.email)).toEqual(['owner@example.org', 'admin@example.org']);
+  });
+
+  it('dryRun では、送らず記録もしない', async () => {
+    await db.doc('group/notify').set({ registrationsCheckedAt: since });
+    await addRegistration('e1', 'alice', recent());
+    const { sent, send } = sender();
+    const result = await run({ send, now, dryRun: true });
+    expect(sent).toEqual([]);
+    expect(result.notifiedRegistrations).toBe(1);
+    expect((await data('group/notify'))?.registrationsCheckedAt.toMillis()).toBe(since.toMillis());
+  });
+});
+
+describe('掲示板の書き込みの通知', () => {
+  const now = new Date('2026-12-01T12:00:00+09:00');
+  const since = Timestamp.fromMillis(now.getTime() - 60 * 60 * 1000);
+  let minute = 0;
+  const recent = () => Timestamp.fromMillis(since.toMillis() + ++minute * 60_000);
+
+  async function addTopic(id: string, uid: string, createdAt: Timestamp, body = `${id} の本文`) {
+    await db.doc(`topics/${id}`).set({
+      uid,
+      nickname: `${uid} さん`,
+      title: `${id} の話題`,
+      body,
+      createdAt,
+      lastPostedAt: createdAt,
+      lastReplyId: null,
+    });
+  }
+
+  async function addReply(topicId: string, id: string, uid: string, createdAt: Timestamp) {
+    await db.doc(`topics/${topicId}/replies/${id}`).set({ uid, nickname: `${uid} さん`, body: `${id} の本文`, createdAt });
+    await db.doc(`topics/${topicId}`).update({ lastPostedAt: createdAt, lastReplyId: id });
+  }
+
+  beforeEach(() => {
+    minute = 0;
+  });
+
+  it('初めての回は、それまでの書き込みを知らせずに、今から数え始める', async () => {
+    await addTopic('t1', 'alice', recent());
+    const { sent, send } = sender();
+    await run({ send, now });
+    expect(sent).toEqual([]);
+    expect((await data('group/notify'))?.boardCheckedAt.toMillis()).toBe(now.getTime() - SETTLE_MS);
+  });
+
+  it('新しい話題と返信を、話題ごとにまとめて管理者全員に 1 通ずつ送り、次の回では送らない', async () => {
+    await addTopic('old', 'alice', Timestamp.fromMillis(since.toMillis() - 60_000));
+    await db.doc('group/notify').set({ boardCheckedAt: since });
+    await addReply('old', 'r1', 'bob', recent());
+    await addTopic('t1', 'alice', recent());
+    await addReply('t1', 'r2', 'bob', recent());
+    const { sent, send } = sender();
+
+    const result = await run({ send, now });
+    expect(sent.map((s) => s.to.email)).toEqual(['owner@example.org', 'admin@example.org']);
+    const { subject, text } = sent[0].mail;
+    expect(subject).toBe('【テストの会】掲示板に新しい書き込みが 3 件あります');
+    expect(text).toContain('■ old の話題\n- bob さん（返信）\n  r1 の本文');
+    expect(text).toContain('■ t1 の話題\n- alice さん（新しい話題）\n  t1 の本文\n- bob さん（返信）\n  r2 の本文');
+    expect(text).toContain(`${siteUrl}/board/t1`);
+    expect(text).not.toContain('old の本文');
+    expect(result.notifiedPosts).toBe(3);
+
+    await run({ send, now: new Date(now.getTime() + 60 * 60 * 1000) });
+    expect(sent).toHaveLength(2);
+  });
+
+  it('長い書き込みは先頭だけを載せる', async () => {
+    await db.doc('group/notify').set({ boardCheckedAt: since });
+    await addTopic('t1', 'alice', recent(), 'あ'.repeat(POST_EXCERPT_LENGTH + 10));
+    const { sent, send } = sender();
+    await run({ send, now });
+    expect(sent[0].mail.text).toContain(`  ${'あ'.repeat(POST_EXCERPT_LENGTH)}…\n`);
+  });
+
+  it('管理者自身の書き込みは、その人宛てには載せない', async () => {
+    await db.doc('group/notify').set({ boardCheckedAt: since });
+    await addTopic('t1', 'admin', recent());
+    const { sent, send } = sender();
+    const result = await run({ send, now });
+    expect(sent.map((s) => s.to.email)).toEqual(['owner@example.org']);
+    expect(result.notifiedPosts).toBe(1);
+  });
+
+  it('自分の書き込みしかない管理者だけなら、送らずに通知済みにする', async () => {
+    await db.doc('group/notify').set({ boardCheckedAt: since });
+    await db.doc('members/admin').delete();
+    await addTopic('t1', 'owner', recent());
+    const { sent, send } = sender();
+    await run({ send, now });
+    expect(sent).toEqual([]);
+    expect((await data('group/notify'))?.boardCheckedAt.toMillis()).toBe(now.getTime() - SETTLE_MS);
+  });
+
+  it('誰にも届かなければ、次の回に送り直す', async () => {
+    await db.doc('group/notify').set({ boardCheckedAt: since });
+    await addTopic('t1', 'alice', recent());
+    const failing = sender(['owner@example.org', 'admin@example.org']);
+    await run({ send: failing.send, now });
+    expect((await data('group/notify'))?.boardCheckedAt.toMillis()).toBe(since.toMillis());
+
+    const { sent, send } = sender();
+    await run({ send, now });
+    expect(sent.map((s) => s.to.email)).toEqual(['owner@example.org', 'admin@example.org']);
   });
 });
 

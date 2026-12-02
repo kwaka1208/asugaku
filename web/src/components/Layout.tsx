@@ -4,7 +4,9 @@ import { Loading } from '@/components/Status';
 import { isBoardEnabled } from '@/lib/group';
 import { isAdminRole } from '@/lib/membership';
 import { applyAccent } from '@/lib/theme';
+import { badgeText } from '@/lib/notices';
 import { useSession } from '@/session/SessionProvider';
+import { useNotices } from './useNotices';
 
 const FIRESIDE_URL = 'https://github.com/kwaka1208/fireside';
 
@@ -32,6 +34,8 @@ export function Layout() {
   const boardEnabled = !session || session.kind === 'no-group' || isBoardEnabled(session.group);
   const signedIn = session && (session.kind === 'no-group' ? !!session.user : session.kind !== 'guest');
   const email = session && 'user' in session ? session.user?.email : null;
+  const notices = useNotices(session?.kind === 'member' ? session.member : null, boardEnabled);
+  const noticeTotal = notices.board + notices.applications + notices.registrations;
 
   useEffect(() => {
     document.title = groupName ?? 'fireside';
@@ -91,6 +95,11 @@ export function Layout() {
             >
               <span className="menu-icon" aria-hidden="true" />
               メニュー
+              {noticeTotal > 0 && (
+                <span className="nav-dot">
+                  <span className="visually-hidden">（新着あり）</span>
+                </span>
+              )}
             </button>
           )}
           {signedIn && !drawer && (
@@ -120,7 +129,12 @@ export function Layout() {
             )}
             <div className="nav-group">
               <NavLink to="/events">イベント</NavLink>
-              {boardEnabled && <NavLink to="/board">掲示板</NavLink>}
+              {boardEnabled && (
+                <NavLink to="/board">
+                  掲示板
+                  <NavBadge count={notices.board} />
+                </NavLink>
+              )}
               <NavLink to="/members">メンバー</NavLink>
               <NavLink to="/me">マイページ</NavLink>
               {!isAdmin && <NavLink to="/contact">問い合わせ</NavLink>}
@@ -132,8 +146,14 @@ export function Layout() {
                 <span className="nav-label" id={`${navId}-admin`}>
                   管理
                 </span>
-                <NavLink to="/admin/events">イベント管理</NavLink>
-                <NavLink to="/admin/applications">参加申し込み</NavLink>
+                <NavLink to="/admin/events">
+                  イベント管理
+                  <NavBadge count={notices.registrations} label="新しい申込" />
+                </NavLink>
+                <NavLink to="/admin/applications">
+                  参加申し込み
+                  <NavBadge count={notices.applications} label="未処理" />
+                </NavLink>
                 <NavLink to="/admin/members">メンバー管理</NavLink>
                 <NavLink to="/admin/mails">メール</NavLink>
                 <NavLink to="/admin/inquiries">問い合わせ</NavLink>
@@ -169,5 +189,17 @@ export function Layout() {
         </div>
       </footer>
     </>
+  );
+}
+
+/** メニューの横に出す件数。0 のときは出さない */
+function NavBadge({ count, label = '新着' }: { count: number; label?: string }) {
+  if (count <= 0) return null;
+  return (
+    <span className="nav-badge">
+      <span className="visually-hidden">（{label} </span>
+      {badgeText(count)}
+      <span className="visually-hidden"> 件）</span>
+    </span>
   );
 }

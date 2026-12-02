@@ -268,6 +268,29 @@ input[type='radio'] {
   font-weight: 700;
 }
 
+/* 新着の件数（掲示板の新着、未処理の参加申し込み、イベントへの新しい申込） */
+.nav-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+}
+/* ドロワーの「メニュー」ボタンに付ける、新着があることの印 */
+.nav-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+}
 /* スマホの幅（640px 未満。Layout.tsx の DRAWER_QUERY と合わせる）では、メニューを右から開くドロワーにする */
 .menu-button {
   display: inline-flex;
@@ -813,6 +836,11 @@ ul.error {
 .badge-few {
   background: var(--few-bg);
   color: var(--few-text);
+}
+/* 掲示板の新着、イベントへの新しい申込 */
+.badge-new {
+  background: var(--accent);
+  color: #fff;
 }
 .list-heading {
   margin: 0;
