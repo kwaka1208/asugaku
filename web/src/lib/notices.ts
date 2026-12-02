@@ -2,18 +2,25 @@
 // - 掲示板（メンバー全員）：最後に掲示板の一覧を見たあとに書き込みがあった話題。開いて読んだ話題と、自分の書き込みは数えない
 // - 参加申し込み（管理者）：承認・削除を待っている申し込みの数
 // - イベントへの申込（管理者）：最後にイベント管理の一覧を見たあとの申込。自分の申込は数えない
-// どこまで見たかは、このブラウザ（localStorage）に人ごとに覚える。別の端末やブラウザでは、それぞれで数える。
-// 覚えていないとき（初めて開いたときなど）は、その時から数え始める（昔の分をまとめて新着にしない）
+// どこまで見たかは Firestore の notices/{uid} に覚える（本人だけが読み書きする）。端末をまたいで同じ数を出す。
+// まだないとき（初めて開いたとき）は、その時から数え始める（昔の分をまとめて新着にしない）
 import {
   collection,
   collectionGroup,
+  deleteField,
+  doc,
   getCountFromServer,
   getDocs,
   limit,
+  onSnapshot,
   orderBy,
   query,
+  serverTimestamp,
+  setDoc,
   Timestamp,
+  updateDoc,
   where,
+  type DocumentData,
   type Firestore,
 } from 'firebase/firestore';
 import type { TopicDoc } from './board';
@@ -24,95 +31,124 @@ export const NOTICE_LIMIT = 20;
 /** 新着を読み直す間隔（画面を開いているあいだ） */
 export const NOTICE_REFETCH_MS = 5 * 60 * 1000;
 
+/** 覚えておく、開いて読んだ話題の数の上限（ルールと合わせる） */
+export const READ_TOPICS_LIMIT = 200;
+
 export type SeenKind = 'board' | 'registrations';
 
-// ---------------------------------------------------------------- どこまで見たか
+/** どこまで見たか（日時はミリ秒） */
+export interface NoticeState {
+  board: number;
+  registrations: number;
+  /** 開いて読んだ話題と、そのとき最後の書き込みの日時 */
+  readTopics: Record<string, number>;
+}
 
-const listeners = new Set<() => void>();
-/** localStorage を使えないとき（プライベートブラウズなど）の控え */
-const memory = new Map<string, string>();
+const FIELD: Record<SeenKind, 'boardSeenAt' | 'registrationsSeenAt'> = {
+  board: 'boardSeenAt',
+  registrations: 'registrationsSeenAt',
+};
 
-function read(key: string): string | null {
-  try {
-    return localStorage.getItem(key);
-  } catch {
-    return memory.get(key) ?? null;
+function noticeRef(db: Firestore, uid: string) {
+  return doc(db, 'notices', uid);
+}
+
+const millis = (v: unknown, fallback: number) => (v instanceof Timestamp ? v.toMillis() : fallback);
+
+/** notices/{uid} の中身を読む。足りない項目は now から数える */
+export function parseNoticeState(data: DocumentData, now = Date.now()): NoticeState {
+  const readTopics: Record<string, number> = {};
+  for (const [id, t] of Object.entries((data.readTopics ?? {}) as Record<string, unknown>)) {
+    if (t instanceof Timestamp) readTopics[id] = t.toMillis();
   }
+  return { board: millis(data.boardSeenAt, now), registrations: millis(data.registrationsSeenAt, now), readTopics };
 }
 
-function write(key: string, value: string) {
-  memory.set(key, value);
-  try {
-    localStorage.setItem(key, value);
-  } catch {
-    // 覚えられなくても、この画面を開いているあいだは memory で数える
-  }
-  for (const l of listeners) l();
-}
+// ---------------------------------------------------------------- どこまで見たか（画面ぜんたいで 1 つの購読を分け合う）
 
-/** 覚えた値が変わったら知らせる（useSyncExternalStore 用） */
-export function subscribeSeen(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
+interface Store {
+  state: NoticeState | null;
+  listeners: Set<() => void>;
+  stop: () => void;
 }
-
-function seenKey(uid: string, kind: SeenKind) {
-  return `fireside:seen:${uid}:${kind}`;
-}
-
-function readKey(uid: string) {
-  return `fireside:read:${uid}:topics`;
-}
+const stores = new Map<string, Store>();
 
 /**
- * 最後に見た日時（ミリ秒）。覚えていなければ、今を覚えて返す。
- * 画面を描くあいだにも呼ぶので、覚えるときに知らせはしない（同じ値を返し続けるだけ）
+ * notices/{uid} を購読する（useSyncExternalStore 用）。同じ uid は 1 つの購読を分け合い、だれも使わなくなったら止める。
+ * まだなければ、今から数え始めるドキュメントを作る
  */
-export function getSeen(uid: string, kind: SeenKind, now = Date.now()): number {
-  const key = seenKey(uid, kind);
-  const value = Number(read(key));
-  if (Number.isFinite(value) && value > 0) return value;
-  memory.set(key, String(now));
-  try {
-    localStorage.setItem(key, String(now));
-  } catch {
-    // memory で数える
+export function subscribeNoticeState(db: Firestore, uid: string, listener: () => void): () => void {
+  let store = stores.get(uid);
+  if (!store) {
+    const created: Store = { state: null, listeners: new Set(), stop: () => {} };
+    let creating = false;
+    created.stop = onSnapshot(
+      noticeRef(db, uid),
+      (snap) => {
+        if (!snap.exists()) {
+          // キャッシュだけの「ない」は信じない（本当はあるのに、作り直して数え直さないように）
+          if (!snap.metadata.fromCache && !creating) {
+            creating = true;
+            setDoc(noticeRef(db, uid), {
+              boardSeenAt: serverTimestamp(),
+              registrationsSeenAt: serverTimestamp(),
+              readTopics: {},
+            }).catch(() => {
+              creating = false;
+            });
+          }
+          return;
+        }
+        created.state = parseNoticeState(snap.data({ serverTimestamps: 'estimate' }));
+        for (const l of created.listeners) l();
+      },
+      // 読めないとき（ログアウトした直後など）は、新着を出さないだけにする
+      () => {},
+    );
+    store = created;
+    stores.set(uid, store);
   }
-  return now;
+  store.listeners.add(listener);
+  const s = store;
+  return () => {
+    s.listeners.delete(listener);
+    if (s.listeners.size === 0) {
+      s.stop();
+      stores.delete(uid);
+    }
+  };
+}
+
+/** 今わかっている、どこまで見たか。まだ読めていなければ null */
+export function getNoticeState(uid: string): NoticeState | null {
+  return stores.get(uid)?.state ?? null;
 }
 
 /** 見た日時を進める（戻しはしない） */
-export function markSeen(uid: string, kind: SeenKind, millis: number) {
-  if (millis > getSeen(uid, kind)) write(seenKey(uid, kind), String(millis));
+export async function markSeen(db: Firestore, uid: string, kind: SeenKind, at: number): Promise<void> {
+  const state = getNoticeState(uid);
+  if (!state || at <= state[kind]) return;
+  await updateDoc(noticeRef(db, uid), { [FIELD[kind]]: Timestamp.fromMillis(at) });
 }
 
-/** 開いて読んだ話題を覚えた文字列そのもの（useSyncExternalStore で、変わったかを比べるため） */
-export function getReadTopicsRaw(uid: string): string {
-  return read(readKey(uid)) ?? '{}';
-}
-
-/** 開いて読んだ話題と、そのとき最後の書き込みの日時（ミリ秒） */
-export function getReadTopics(uid: string): Record<string, number> {
-  return parseReadTopics(getReadTopicsRaw(uid));
-}
-
-export function parseReadTopics(raw: string): Record<string, number> {
-  try {
-    const value: unknown = JSON.parse(raw);
-    return value && typeof value === 'object' ? (value as Record<string, number>) : {};
-  } catch {
-    return {};
-  }
-}
-
-/** 話題を開いて、millis までの書き込みを読んだ */
-export function markTopicRead(uid: string, topicId: string, millis: number) {
-  const topics = getReadTopics(uid);
-  if ((topics[topicId] ?? 0) >= millis) return;
-  // 掲示板の一覧を見た日時より前のものは、もう要らないので捨てる
-  const seen = getSeen(uid, 'board');
-  const kept = Object.fromEntries(Object.entries(topics).filter(([, t]) => t > seen));
-  write(readKey(uid), JSON.stringify({ ...kept, [topicId]: millis }));
+/**
+ * 話題を開いて、at までの書き込みを読んだ。
+ * 掲示板の一覧を見た日時より前のものは、もう要らないので、同じ書き込みで捨てる
+ */
+export async function markTopicRead(db: Firestore, uid: string, topicId: string, at: number): Promise<void> {
+  const state = getNoticeState(uid);
+  if (!state || at <= state.board || (state.readTopics[topicId] ?? 0) >= at) return;
+  const stale = Object.entries(state.readTopics).filter(([id, t]) => id !== topicId && t <= state.board);
+  // 上限に近いときは、古いものから捨てる
+  const kept = Object.entries(state.readTopics)
+    .filter(([id, t]) => id !== topicId && t > state.board)
+    .sort((a, b) => b[1] - a[1]);
+  const overflow = kept.slice(READ_TOPICS_LIMIT - 1);
+  const removed = [...stale, ...overflow].map(([id]) => [`readTopics.${id}`, deleteField()]);
+  await updateDoc(noticeRef(db, uid), {
+    [`readTopics.${topicId}`]: Timestamp.fromMillis(at),
+    ...Object.fromEntries(removed),
+  });
 }
 
 /** 話題に、まだ読んでいない書き込みがあるか */

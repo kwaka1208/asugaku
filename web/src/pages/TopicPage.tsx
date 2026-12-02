@@ -15,6 +15,7 @@ import { formatDateTime } from '@/lib/format';
 import { LIMITS } from '@/lib/limits';
 import type { Member } from '@/lib/membership';
 import { markTopicRead } from '@/lib/notices';
+import { useNoticeState } from '@/components/useNotices';
 
 export function TopicPage() {
   const { id = '' } = useParams();
@@ -45,14 +46,16 @@ export function TopicPage() {
 function Topic({ topic, replies }: { topic: TopicDoc; replies: ReplyDoc[] }) {
   const me = useMember();
 
-  // 開いた話題は、最後の書き込みまで読んだことにする（メニューの新着から外す。自分が返信したあとも同じ）
+  // 開いた話題は、最後の書き込みまで読んだことにする（メニューの新着から外す。自分が返信したあとも同じ）。
+  // どこまで見たかを読めてから書く
+  const seenLoaded = useNoticeState(me.uid) !== null;
   const lastPostedAt = Math.max(
     topic.lastPostedAt?.toMillis() ?? 0,
     ...replies.map((r) => r.createdAt?.toMillis() ?? 0),
   );
   useEffect(() => {
-    if (lastPostedAt > 0) markTopicRead(me.uid, topic.id, lastPostedAt);
-  }, [me.uid, topic.id, lastPostedAt]);
+    if (lastPostedAt > 0) void markTopicRead(db, me.uid, topic.id, lastPostedAt).catch(() => {});
+  }, [me.uid, topic.id, lastPostedAt, seenLoaded]);
 
   return (
     <main className="main">

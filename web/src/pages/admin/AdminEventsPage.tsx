@@ -4,24 +4,30 @@ import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router';
 import { useAdminMember } from '@/components/RequireAdmin';
-import { noticeKeys } from '@/components/useNotices';
+import { noticeKeys, useNoticeState } from '@/components/useNotices';
 import { Loading, LoadError } from '@/components/Status';
 import { listAllEvents, type EventDoc } from '@/lib/events';
 import { db } from '@/lib/firebase';
 import { formatEventDate } from '@/lib/format';
-import { badgeText, getSeen, listNewRegistrations, markSeen } from '@/lib/notices';
+import { badgeText, listNewRegistrations, markSeen } from '@/lib/notices';
 import { adminEventsKey } from './adminEventsKey';
 
 export function AdminEventsPage() {
   const me = useAdminMember();
   const events = useQuery({ queryKey: adminEventsKey, queryFn: () => listAllEvents(db) });
   // 「新しい申込」は、この画面を開く前に見たところから数える（メニューのバッジと同じ読み込みを使う）
-  const [since] = useState(() => getSeen(me.uid, 'registrations'));
-  const newRegs = useQuery({ queryKey: noticeKeys.registrations(since), queryFn: () => listNewRegistrations(db, since) });
+  const seen = useNoticeState(me.uid);
+  const [since, setSince] = useState<number | null>(null);
+  if (seen && since === null) setSince(seen.registrations);
+  const newRegs = useQuery({
+    queryKey: noticeKeys.registrations(since ?? 0),
+    queryFn: () => listNewRegistrations(db, since ?? 0),
+    enabled: since !== null,
+  });
 
   useEffect(() => {
     const latest = Math.max(0, ...(newRegs.data ?? []).map((r) => r.createdAt));
-    if (latest > 0) markSeen(me.uid, 'registrations', latest);
+    if (latest > 0) void markSeen(db, me.uid, 'registrations', latest).catch(() => {});
   }, [newRegs.data, me.uid]);
 
   const newCounts = new Map<string, number>();
