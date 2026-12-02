@@ -10,6 +10,8 @@ import { TextField } from '@/components/TextField';
 import { canDeletePost, deleteReply, deleteTopic, getTopic, listReplies, reply, type ReplyDoc, type TopicDoc } from '@/lib/board';
 import { boardKeys } from '@/lib/boardKeys';
 import { isPermissionDenied } from '@/lib/errors';
+import { eventKeys } from '@/lib/eventKeys';
+import { getEvent } from '@/lib/events';
 import { db } from '@/lib/firebase';
 import { formatDateTime } from '@/lib/format';
 import { LIMITS } from '@/lib/limits';
@@ -43,6 +45,17 @@ export function TopicPage() {
   return <Topic topic={topic.data} replies={replies.data} />;
 }
 
+/** イベントについての話題なら、そのイベントへのリンクを出す（下書きに戻されたなどで読めなければ出さない） */
+function TopicEvent({ eventId }: { eventId: string }) {
+  const event = useQuery({ queryKey: eventKeys.detail(eventId), queryFn: () => getEvent(db, eventId), retry: false });
+  if (!event.data) return null;
+  return (
+    <p className="help">
+      イベント：<Link to={`/events/${eventId}`}>{event.data.title}</Link>
+    </p>
+  );
+}
+
 function Topic({ topic, replies }: { topic: TopicDoc; replies: ReplyDoc[] }) {
   const me = useMember();
 
@@ -64,6 +77,7 @@ function Topic({ topic, replies }: { topic: TopicDoc; replies: ReplyDoc[] }) {
       </p>
       <article className="stack-lg">
         <h1>{topic.title}</h1>
+        {topic.eventId && <TopicEvent eventId={topic.eventId} />}
         <section className="card">
           <PostMeta nickname={topic.nickname} at={topic.createdAt} />
           <PostBody text={topic.body} />

@@ -22,7 +22,7 @@ import {
   writeBatch,
   type Firestore,
 } from 'firebase/firestore';
-import { listAllRegistrations, setAttendance } from '../../web/src/lib/attendance';
+import { listAllRegistrations, setAttendance, setPaid } from '../../web/src/lib/attendance';
 import { getEvent } from '../../web/src/lib/events';
 import { LIMITS } from '../../web/src/lib/limits';
 import { updateProfile } from '../../web/src/lib/membership';
@@ -217,6 +217,19 @@ describe('申込', () => {
   it('下書きのイベントには申し込めない', async () => {
     await seedEvent('ev', { published: false });
     await assertFails(register(userDb('alice'), 'ev', memberOf('alice')));
+  });
+
+  it('中止にしたイベントには申し込めない。中止にしていなければ申し込める', async () => {
+    await seedEvent('ev', { cancelled: true });
+    await assertFails(register(userDb('alice'), 'ev', memberOf('alice')));
+    await seedEvent('ev2', { cancelled: false });
+    await assertSucceeds(register(userDb('alice'), 'ev2', memberOf('alice')));
+  });
+
+  it('中止にしたイベントの申込も、本人が開始前ならキャンセルできる', async () => {
+    await seedEvent('ev', { cancelled: true, registrationCount: 1 });
+    await seedRegistration('ev', 'alice');
+    await assertSucceeds(cancelRegistration(userDb('alice'), 'ev', 'alice'));
   });
 
   it('締切を過ぎると申し込めない（開始前でも）', async () => {
@@ -422,6 +435,19 @@ describe('出欠', () => {
     const ref = doc(userDb('admin'), 'events', 'ev', 'registrations', 'alice');
     await assertFails(updateDoc(ref, { attended: 'yes' }));
     await assertFails(updateDoc(ref, { attended: true, realName: '別の名前' }));
+  });
+
+  it('管理者は参加費の集金済みを付け、外せる。本人やほかの参加者は付けられない', async () => {
+    await assertSucceeds(setPaid(userDb('admin'), 'ev', 'alice', true));
+    expect((await getMyRegistration(userDb('alice'), 'ev', 'alice'))?.paid).toBe(true);
+    await assertSucceeds(setPaid(userDb('admin'), 'ev', 'alice', false));
+    expect((await getMyRegistration(userDb('alice'), 'ev', 'alice'))?.paid).toBeUndefined();
+    await assertFails(setPaid(userDb('alice'), 'ev', 'alice', true));
+    await assertFails(setPaid(userDb('bob'), 'ev', 'alice', true));
+    const ref = doc(userDb('admin'), 'events', 'ev', 'registrations', 'alice');
+    await assertFails(updateDoc(ref, { paid: false }));
+    await assertFails(updateDoc(ref, { paid: true, email: 'x@example.com' }));
+    await assertSucceeds(updateDoc(ref, { paid: true, attended: true }));
   });
 
   it('管理者は、集計のためにすべての申込を読める。参加者は読めない', async () => {

@@ -20,6 +20,7 @@ function eventAt(id: string, start: string, overrides: Partial<EventDoc> = {}): 
     online: false,
     capacity: null,
     published: true,
+    cancelled: false,
     registrationCount: 1,
     createdAt: null,
     updatedAt: null,

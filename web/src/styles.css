@@ -1575,3 +1575,127 @@ img.avatar {
   font-size: 14px;
   overflow-wrap: anywhere;
 }
+
+/* ---------------------------------------------------------------- カレンダー・地図 */
+
+/* 小さめのボタン。横に並べる補助の操作に使う（押せる大きさは 44px を保つ） */
+.button-small {
+  display: inline-flex;
+  min-height: 44px;
+  padding: 0 14px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.map-link {
+  white-space: nowrap;
+}
+.calendar-add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+.calendar-add-label {
+  margin-right: 4px;
+  color: var(--text-sub);
+  font-size: 13px;
+}
+
+/* ---------------------------------------------------------------- 名簿 */
+
+.roster-meta {
+  margin: 0 0 16px;
+  color: var(--text-sub);
+}
+.roster {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--card);
+  font-size: 14px;
+}
+.roster th,
+.roster td {
+  padding: 8px 10px;
+  border: 1px solid var(--border-strong);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.roster th {
+  background: var(--bg);
+  font-weight: 700;
+  white-space: nowrap;
+}
+.roster td:first-child {
+  width: 3em;
+  text-align: right;
+}
+.roster-check {
+  width: 5em;
+}
+/* 狭い画面では、表だけを横に動かせるようにする（ページ全体は横にはみ出さない） */
+@media (max-width: 600px) {
+  .roster-page {
+    overflow-x: auto;
+  }
+}
+
+/* ---------------------------------------------------------------- 印刷 */
+
+@media print {
+  .site-header,
+  .site-footer,
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #fff;
+    color: #000;
+  }
+  .main {
+    max-width: none;
+    padding: 0;
+  }
+  .roster {
+    font-size: 11pt;
+  }
+  .roster th,
+  .roster td {
+    border-color: #000;
+    color: #000;
+    background: #fff;
+  }
+  .roster tr {
+    break-inside: avoid;
+  }
+}
+
+/* ---------------------------------------------------------------- 中止 */
+
+.badge-cancelled {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+.notice-cancelled {
+  border-color: var(--danger);
+  background: var(--danger-bg);
+  color: var(--danger);
+  font-weight: 700;
+}
+
+/* 参加費の集金済みの印（押してある状態） */
+.button-secondary[aria-pressed='true'] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+.notice-warning ul {
+  margin: 0;
+  padding-left: 1.2em;
+/* チェックボックスのラベルの下に、説明を改行して出す */
+.help.block {
+  display: block;
+}

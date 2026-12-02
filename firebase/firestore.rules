@@ -35,6 +35,10 @@ service cloud.firestore {
       return /databases/$(database)/documents/events/$(eventId)/registrations/$(uid);
     }
 
+    function waitlistPath(eventId, uid) {
+      return /databases/$(database)/documents/events/$(eventId)/waitlist/$(uid);
+    }
+
     function importPath() {
       return /databases/$(database)/documents/group/import;
     }
@@ -103,10 +107,11 @@ service cloud.firestore {
         && request.resource.data.createdAt == request.time
         && getAfter(memberPath(request.auth.uid)).data.role == 'owner';
 
-      // 特権管理者だけが、名前・説明・表示する管理者名・ログイン前に出すメッセージを変えられる
+      // 特権管理者だけが、名前・説明・表示する管理者名・ログイン前に出すメッセージ・個人情報の扱いを変えられる
       allow update: if isOwner()
         && validGroup(request.resource.data)
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'description', 'ownerName', 'guestMessage']);
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['name', 'description', 'ownerName', 'guestMessage', 'privacyPolicy']);
 
       // 管理者（特権管理者を含む）が、テーマカラーを変える・消す。コントラストは画面で確かめる
       // 管理者（特権管理者を含む）が、掲示板を使うかどうかを切り替える
@@ -125,12 +130,14 @@ service cloud.firestore {
 
       allow delete: if false;
 
-      // guestMessage（ログインする前の人にだけトップページに出すメッセージ）は、ないこともある
+      // guestMessage（ログインする前の人にだけトップページに出すメッセージ）と
+      // privacyPolicy（個人情報の扱い。/privacy に出す）は、ないこともある
       function validGroup(d) {
         return text(d.name, 1, 100)
           && text(d.description, 0, 2000)
           && text(d.ownerName, 1, 100)
-          && (!('guestMessage' in d) || text(d.guestMessage, 0, 2000));
+          && (!('guestMessage' in d) || text(d.guestMessage, 0, 2000))
+          && (!('privacyPolicy' in d) || text(d.privacyPolicy, 0, 10000));
       }
     }
 
@@ -138,6 +145,13 @@ service cloud.firestore {
     // group/import：データの取り込み中の印。特権管理者が取り込みの最初に作り、終わったら消す。
     // これがある間は、特権管理者がデータを丸ごと置き換えられ（importing()）、毎時の Actions はメールを送らない
     // ------------------------------------------------------------------
+    // group/heartbeat：Notify（毎時の Actions）が最後に動いた日時。管理者の画面が、定期実行が止まっていないかを見る。
+    // 書くのは Admin SDK だけ
+    match /group/heartbeat {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
     match /group/import {
       allow read: if isOwner();
 
@@ -233,7 +247,7 @@ service cloud.firestore {
       }
       allow delete: if movingFrom(uid) && existsAfter(memberPath(request.auth.uid));
 
-      allow update: if isChangingRole() || isEditingOwnProfile(uid) || isEditingTags();
+      allow update: if isChangingRole() || isEditingOwnProfile(uid) || isEditingTags() || isEditingOwnMailPrefs(uid);
 
       // 管理者が、メンバーのタグ（グループの中での分類）を付け直す。1 人 10 個まで。
       // タグ 1 つの文字数（20 文字まで）は、ルールでは確かめられないので画面で確かめる
@@ -253,6 +267,16 @@ service cloud.firestore {
       }
 
       // 本人が、マイページで自分の本名とニックネームを変える。役割やメールアドレスは変えられない
+      // 本人が、メールの受け取り方を変える。noAnnouncements：お知らせ（イベントのお知らせ、メンバー全員へのメール）を受け取らない。
+      // boardDigest：掲示板の週 1 回のまとめを受け取る。どちらも、ないときは false とみなす
+      function isEditingOwnMailPrefs(uid) {
+        return signedIn()
+          && request.auth.uid == uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['noAnnouncements', 'boardDigest'])
+          && request.resource.data.get('noAnnouncements', false) is bool
+          && request.resource.data.get('boardDigest', false) is bool;
+      }
+
       function isEditingOwnProfile(uid) {
         return signedIn()
           && request.auth.uid == uid
@@ -414,10 +438,12 @@ service cloud.firestore {
       // 取り込み
       allow write: if importing();
 
-      // 送信前（status が pending で、まだ誰にも届けていない）だけ削除できる
+      // 送信前（status が pending で、まだ誰にも届けていない）なら、送るのをやめて削除できる。
+      // 送り終えたもの（sent、failed）は、記録として削除できる（宛先の名前とメールアドレスを残さないため）
       allow delete: if isAdmin()
-        && resource.data.status == 'pending'
-        && !('deliveredUids' in resource.data && resource.data.deliveredUids.size() > 0);
+        && ((resource.data.status == 'pending'
+            && !('deliveredUids' in resource.data && resource.data.deliveredUids.size() > 0))
+          || resource.data.status in ['sent', 'failed']);
     }
 
     // ------------------------------------------------------------------
@@ -460,11 +486,18 @@ service cloud.firestore {
     match /topics/{topicId} {
       allow read: if isMember() && (boardOn() || isAdmin() || readingMyOldPost());
 
-      // 最後の投稿日時（lastPostedAt）は作成日時から始める。lastReplyId は返信がつくまで null
+      // 最後の投稿日時（lastPostedAt）は作成日時から始める。lastReplyId は返信がつくまで null。
+      // イベントについての話題は、公開中のイベントの ID（eventId）を付けられる
       allow create: if isMember()
         && boardOn()
-        && exactKeys(request.resource.data,
+        && request.resource.data.keys().hasOnly(
+          ['uid', 'nickname', 'title', 'body', 'createdAt', 'lastPostedAt', 'lastReplyId', 'eventId'])
+        && request.resource.data.keys().hasAll(
           ['uid', 'nickname', 'title', 'body', 'createdAt', 'lastPostedAt', 'lastReplyId'])
+        && (!('eventId' in request.resource.data)
+          || (request.resource.data.eventId is string
+            && exists(eventPath(request.resource.data.eventId))
+            && get(eventPath(request.resource.data.eventId)).data.published == true))
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.nickname == get(memberPath(request.auth.uid)).data.nickname
         && text(request.resource.data.title, 1, 100)
@@ -544,18 +577,23 @@ service cloud.firestore {
       // メンバーが一覧を読むときは where('published', '==', true) で絞り込む（ルールが通るように）
       allow read: if isAdmin() || (isMember() && resource.data.published == true);
 
-      // 申込数（registrationCount）は 0 から始める
+      // 申込数（registrationCount）は 0 から始める。中止（cancelled）はなくてもよい
       allow create: if isAdmin()
-        && exactKeys(request.resource.data, eventKeys())
+        && request.resource.data.keys().hasOnly(eventKeys().concat(['cancelled']))
+        && request.resource.data.keys().hasAll(eventKeys())
         && validEvent(request.resource.data)
         && request.resource.data.registrationCount == 0
         && request.resource.data.createdAt == request.time
         && request.resource.data.updatedAt == request.time;
 
-      // 管理者の編集か、申込・キャンセルに合わせた申込数の ±1
-      allow update: if isEditingEvent() || isCountingRegistration(eventId);
+      // 管理者の編集か、申込・キャンセルに合わせた申込数の ±1、キャンセル待ちの人数の ±1、繰り上げ
+      allow update: if isEditingEvent()
+        || isCountingRegistration(eventId)
+        || isCountingWaitlist(eventId)
+        || isRemovingFromWaitlist(eventId)
+        || isPromoting(eventId);
 
-      // 申込がないイベントだけ削除できる。申込があるときは下書きに戻す
+      // 申込がないイベントだけ削除できる。申込があるときは、中止にするか下書きに戻す
       allow delete: if isAdmin() && resource.data.registrationCount == 0;
 
       // 取り込み
@@ -584,6 +622,44 @@ service cloud.firestore {
             || (after == before - 1 && exists(reg) && !existsAfter(reg)));
       }
 
+      // キャンセル待ちの人数（waitlistCount）だけを ±1 する。同じ書き込みで、自分のキャンセル待ちを作るか消すときだけ。
+      // waitlistCount がない古いイベントは 0 人とみなす
+      function isCountingWaitlist(eventId) {
+        let before = resource.data.get('waitlistCount', 0);
+        let after = request.resource.data.waitlistCount;
+        let w = waitlistPath(eventId, request.auth.uid);
+        return signedIn()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['waitlistCount'])
+          && ((after == before + 1 && !exists(w) && existsAfter(w))
+            || (after == before - 1 && exists(w) && !existsAfter(w)));
+      }
+
+      // 管理者が、ほかの人をキャンセル待ちから外す。だれを外したかを waitlistUid に書き、その人のキャンセル待ちを同じ書き込みで消す
+      function isRemovingFromWaitlist(eventId) {
+        let uid = request.resource.data.waitlistUid;
+        return isAdmin()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['waitlistCount', 'waitlistUid'])
+          && request.resource.data.waitlistCount == resource.data.get('waitlistCount', 0) - 1
+          && exists(waitlistPath(eventId, uid))
+          && !existsAfter(waitlistPath(eventId, uid))
+          && !existsAfter(registrationPath(eventId, uid));
+      }
+
+      // 管理者が、キャンセル待ちの人を申込に繰り上げる。申込数 +1、キャンセル待ち -1。
+      // 定員を超えない（増やしたいときは、先に定員を変える）。だれを繰り上げたかを waitlistUid に書く
+      function isPromoting(eventId) {
+        let uid = request.resource.data.waitlistUid;
+        return isAdmin()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['registrationCount', 'waitlistCount', 'waitlistUid'])
+          && request.resource.data.registrationCount == resource.data.registrationCount + 1
+          && request.resource.data.waitlistCount == resource.data.get('waitlistCount', 0) - 1
+          && (resource.data.capacity == null || request.resource.data.registrationCount <= resource.data.capacity)
+          && exists(waitlistPath(eventId, uid))
+          && !existsAfter(waitlistPath(eventId, uid))
+          && !exists(registrationPath(eventId, uid))
+          && existsAfter(registrationPath(eventId, uid));
+      }
+
       function eventKeys() {
         return ['title', 'body', 'startAt', 'endAt', 'deadlineAt', 'venue', 'address', 'online', 'capacity',
           'published', 'registrationCount', 'createdAt', 'updatedAt'];
@@ -591,11 +667,12 @@ service cloud.firestore {
 
       function editableEventKeys() {
         return ['title', 'body', 'startAt', 'endAt', 'deadlineAt', 'venue', 'address', 'online', 'capacity',
-          'published', 'updatedAt'];
+          'published', 'cancelled', 'updatedAt'];
       }
 
       // 締切は開始日時まで。定員は null（定員なし）か 1〜10000。
-      // オンライン（online）のときは、会場は「オンライン」、住所は空。online がない古いイベントは、会場で開くものとみなす
+      // オンライン（online）のときは、会場は「オンライン」、住所は空。online がない古いイベントは、会場で開くものとみなす。
+      // 中止（cancelled）がない古いイベントは、中止にしていないものとみなす
       function validEvent(d) {
         return text(d.title, 1, 100)
           && text(d.body, 0, 10000)
@@ -609,7 +686,8 @@ service cloud.firestore {
           && d.get('online', false) is bool
           && (d.get('online', false) == false || (d.venue == 'オンライン' && d.address == ''))
           && (d.capacity == null || (d.capacity is int && d.capacity >= 1 && d.capacity <= 10000))
-          && d.published is bool;
+          && d.published is bool
+          && d.get('cancelled', false) is bool;
       }
 
       // ----------------------------------------------------------------
@@ -635,6 +713,55 @@ service cloud.firestore {
       // メンバーに見せてよいもの（ニックネームとコメント）だけをここに写す。申込・キャンセルと同じ書き込みで作り・消す。
       // ずれたとき（この機能より前の申込、新しい uid への引き継ぎなど）は、毎時の Actions がそろえる
       // ----------------------------------------------------------------
+      // ----------------------------------------------------------------
+      // events/{eventId}/waitlist/{uid}：キャンセル待ち（ドキュメント ID はメンバーの uid）。
+      // 定員に達したイベントに、本人が登録する。空きが出たら、管理者が古い順に見て繰り上げる（registrations の作成）。
+      // 人数は events の waitlistCount に、登録・取り消しと同じ書き込みで ±1 する
+      // ----------------------------------------------------------------
+      match /waitlist/{uid} {
+        allow read: if (signedIn() && request.auth.uid == uid) || isAdmin();
+
+        // 定員のある、公開中で中止になっていない、締切前のイベントが、満員か、すでにキャンセル待ちの人がいるときに、本人が登録する
+        allow create: if signedIn()
+          && request.auth.uid == uid
+          && isMember()
+          && validWaitlistEntry(uid, request.resource.data)
+          && !exists(registrationPath(eventId, uid))
+          && get(eventPath(eventId)).data.published == true
+          && get(eventPath(eventId)).data.get('cancelled', false) == false
+          && request.time < get(eventPath(eventId)).data.deadlineAt
+          && get(eventPath(eventId)).data.capacity != null
+          && (get(eventPath(eventId)).data.registrationCount >= get(eventPath(eventId)).data.capacity
+            || get(eventPath(eventId)).data.get('waitlistCount', 0) > 0)
+          && getAfter(eventPath(eventId)).data.waitlistCount == get(eventPath(eventId)).data.get('waitlistCount', 0) + 1;
+
+        // 本人の取り消し（いつでも）。人数の -1 と同時に書く
+        allow delete: if signedIn()
+          && request.auth.uid == uid
+          && getAfter(eventPath(eventId)).data.waitlistCount == get(eventPath(eventId)).data.get('waitlistCount', 0) - 1;
+
+        // 管理者が、繰り上げるか外す。だれの分かを events の waitlistUid に書き、人数を -1 する（events のルールで確かめる）
+        allow delete: if isAdmin()
+          && getAfter(eventPath(eventId)).data.waitlistUid == uid
+          && getAfter(eventPath(eventId)).data.waitlistCount == get(eventPath(eventId)).data.get('waitlistCount', 0) - 1;
+
+        // 取り込み
+        allow write: if importing();
+
+        // 名前とメールアドレスは、自分の members の内容を写す。コメントは申込と同じく任意で 1〜200 文字
+        function validWaitlistEntry(uid, d) {
+          let me = get(memberPath(uid)).data;
+          return d.keys().hasOnly(['uid', 'realName', 'nickname', 'email', 'createdAt', 'comment'])
+            && d.keys().hasAll(['uid', 'realName', 'nickname', 'email', 'createdAt'])
+            && (!('comment' in d) || text(d.comment, 1, 200))
+            && d.uid == uid
+            && d.realName == me.realName
+            && d.nickname == me.nickname
+            && d.email == me.email
+            && d.createdAt == request.time;
+        }
+      }
+
       match /attendees/{uid} {
         // 公開中のイベントはメンバー全員が、下書きは管理者が読める
         allow read: if isAdmin() || (isMember() && get(eventPath(eventId)).data.published == true);
@@ -668,6 +795,13 @@ service cloud.firestore {
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['comment'])
           && request.resource.data.get('comment', null) == get(registrationPath(eventId, uid)).data.get('comment', null);
 
+        // 管理者が、もうメンバーでない人の申込を匿名にするときに、同じ書き込みでニックネームとコメントをそろえる
+        allow update: if isAdmin()
+          && !exists(memberPath(uid))
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nickname', 'comment'])
+          && request.resource.data.nickname == '退会した人'
+          && !('comment' in request.resource.data);
+
         // 本人がキャンセルするときに、同じ書き込みで消す
         allow delete: if signedIn()
           && request.auth.uid == uid
@@ -692,16 +826,39 @@ service cloud.firestore {
         // 本人と管理者。管理者は申込者の一覧を読む
         allow read: if (signedIn() && request.auth.uid == uid) || isAdmin();
 
-        // メンバー本人が、公開中で締切前のイベントに申し込む。申込数の +1 と同時に書き、定員を超えない
+        // メンバー本人が、公開中で中止になっていない、締切前のイベントに申し込む。申込数の +1 と同時に書き、定員を超えない
         allow create: if signedIn()
           && request.auth.uid == uid
           && isMember()
           && validRegistration(uid, request.resource.data)
           && get(eventPath(eventId)).data.published == true
+          && get(eventPath(eventId)).data.get('cancelled', false) == false
           && request.time < get(eventPath(eventId)).data.deadlineAt
+          // キャンセル待ちの人がいるあいだは、空きが出ても、管理者が待っている人から繰り上げる
+          && get(eventPath(eventId)).data.get('waitlistCount', 0) == 0
           && getAfter(eventPath(eventId)).data.registrationCount == get(eventPath(eventId)).data.registrationCount + 1
           && (get(eventPath(eventId)).data.capacity == null
             || getAfter(eventPath(eventId)).data.registrationCount <= get(eventPath(eventId)).data.capacity);
+
+        // 管理者が、キャンセル待ちの人を繰り上げる。名前・メールアドレス・コメントはキャンセル待ちの内容を写し、
+        // fromWaitlist（true）を付ける。同じ書き込みでキャンセル待ちを消し、申込数を +1 する（events の isPromoting）。
+        // 開始日時まで。締切を過ぎていても繰り上げられる。もうメンバーでない人は繰り上げない
+        allow create: if isAdmin()
+          && exists(memberPath(uid))
+          && exists(waitlistPath(eventId, uid))
+          && !existsAfter(waitlistPath(eventId, uid))
+          && request.resource.data.keys().hasOnly(['uid', 'realName', 'nickname', 'email', 'createdAt', 'comment', 'fromWaitlist'])
+          && request.resource.data.keys().hasAll(['uid', 'realName', 'nickname', 'email', 'createdAt', 'fromWaitlist'])
+          && request.resource.data.uid == uid
+          && request.resource.data.realName == get(waitlistPath(eventId, uid)).data.realName
+          && request.resource.data.nickname == get(waitlistPath(eventId, uid)).data.nickname
+          && request.resource.data.email == get(waitlistPath(eventId, uid)).data.email
+          && request.resource.data.get('comment', null) == get(waitlistPath(eventId, uid)).data.get('comment', null)
+          && request.resource.data.fromWaitlist == true
+          && request.resource.data.createdAt == request.time
+          && get(eventPath(eventId)).data.get('cancelled', false) == false
+          && request.time < get(eventPath(eventId)).data.startAt
+          && getAfter(eventPath(eventId)).data.waitlistUid == uid;
 
         // 本人が名前を変えたとき、開始前のイベントの申込に残っている名前の写しをそろえる。
         // 写せるのは自分の members の（同じ書き込みで変えた後の）名前だけ
@@ -712,10 +869,22 @@ service cloud.firestore {
           && request.resource.data.realName == getAfter(memberPath(uid)).data.realName
           && request.resource.data.nickname == getAfter(memberPath(uid)).data.nickname;
 
-        // 管理者が出欠を付ける（attended：出席は true、欠席は false。消すと未確認）。ほかの項目は変えられない
+        // 管理者が、もうメンバーでない人の申込を匿名にする（web/src/lib/erase.ts）。
+        // 名前は決まった文字（ERASED_NAME）、メールアドレスは空、コメントは消す。申込そのもの（申込数・出欠）は残す
         allow update: if isAdmin()
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['attended'])
-          && (!('attended' in request.resource.data) || request.resource.data.attended is bool);
+          && !exists(memberPath(uid))
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['realName', 'nickname', 'email', 'comment'])
+          && request.resource.data.realName == '退会した人'
+          && request.resource.data.nickname == '退会した人'
+          && request.resource.data.email == ''
+          && !('comment' in request.resource.data);
+
+        // 管理者が出欠（attended：出席は true、欠席は false。消すと未確認）と、参加費の集金（paid：集金済みは true。消すとまだ）を付ける。
+        // ほかの項目は変えられない
+        allow update: if isAdmin()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['attended', 'paid'])
+          && (!('attended' in request.resource.data) || request.resource.data.attended is bool)
+          && (!('paid' in request.resource.data) || request.resource.data.paid == true);
 
         // 取り込み
         allow write: if importing();

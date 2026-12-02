@@ -38,6 +38,10 @@ export interface Member {
   joinedAt: Timestamp | null;
   /** 管理者が付けるタグ（グループの中での分類）。管理者だけが見る。付けていなければ undefined */
   tags?: string[];
+  /** お知らせ（イベントのお知らせ、メンバー全員へのメール）を受け取らない。ないときは受け取る */
+  noAnnouncements?: boolean;
+  /** 掲示板の週 1 回のまとめを受け取る。ないときは受け取らない */
+  boardDigest?: boolean;
 }
 
 export interface Application {
@@ -205,6 +209,20 @@ export async function withdraw(
     }
   }
   await removeMemberAndEntry(db, uid);
+}
+
+/** 本人が、メールの受け取り方を変える */
+export async function updateMailPrefs(
+  db: Firestore,
+  uid: string,
+  prefs: { noAnnouncements: boolean; boardDigest: boolean },
+): Promise<void> {
+  await updateDoc(memberRef(db, uid), prefs);
+}
+
+/** お知らせを受け取るか（noAnnouncements がない人は受け取る） */
+export function wantsAnnouncements(m: Pick<Member, 'noAnnouncements'>): boolean {
+  return m.noAnnouncements !== true;
 }
 
 /** 役割を変える（特権管理者だけ） */

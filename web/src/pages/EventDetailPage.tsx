@@ -16,9 +16,16 @@ import { eventKeys } from '@/lib/eventKeys';
 import { getEvent, getOnlineAccess, type EventDoc } from '@/lib/events';
 import { db } from '@/lib/firebase';
 import { formatDateTime, formatEventDate } from '@/lib/format';
+import { googleCalendarUrl, icsFileName, icsText, mapUrl } from '@/lib/calendar';
+import { eventPageUrl } from '@/lib/announce';
+import { downloadText } from '@/lib/download';
 import { listDirectory } from '@/lib/directory';
 import { directoryKeys } from '@/lib/directoryKeys';
 import { isAdminRole, type Member } from '@/lib/membership';
+import { listEventTopics } from '@/lib/board';
+import { boardKeys } from '@/lib/boardKeys';
+import { isBoardEnabled } from '@/lib/group';
+import { useSession } from '@/session/SessionProvider';
 import { LIMITS } from '@/lib/limits';
 import {
   cancelRegistration,
@@ -29,6 +36,7 @@ import {
   registrationStatus,
   type Registration,
 } from '@/lib/registrations';
+import { getMyWaitlistEntry, joinWaitlist, leaveWaitlist } from '@/lib/waitlist';
 import { adminEventsKey } from '@/pages/admin/adminEventsKey';
 
 export function EventDetailPage() {
@@ -90,6 +98,11 @@ function EventDetail({ event, registration, me }: { event: EventDoc; registratio
           <EventBadge status={status} />
         </div>
         <h1>{event.title}</h1>
+        {event.cancelled && (
+          <p className="notice notice-cancelled" role="status">
+            このイベントは中止になりました。
+          </p>
+        )}
         <section className="card" aria-label="イベントの情報">
           <dl className="summary">
             <dt>日時</dt>
@@ -97,7 +110,12 @@ function EventDetail({ event, registration, me }: { event: EventDoc; registratio
             <dt>会場</dt>
             <dd>
               {event.venue}
-              {event.address && <span className="address">{event.address}</span>}
+              {event.address && (
+                <span className="address">
+                  {event.address}
+                  <MapLink address={event.address} />
+                </span>
+              )}
             </dd>
             {event.online && (
               <>
@@ -109,18 +127,22 @@ function EventDetail({ event, registration, me }: { event: EventDoc; registratio
             )}
             <dt>定員</dt>
             <dd>
-              {event.capacity === null ? '定員なし' : `${event.capacity} 人（残り ${remaining} 人）`}
+              {event.capacity === null
+                ? '定員なし'
+                : `${event.capacity} 人（残り ${remaining} 人${event.waitlistCount ? `、キャンセル待ち ${event.waitlistCount} 人` : ''}）`}
             </dd>
             <dt>申込の締切</dt>
             <dd>{deadline.getTime() === start.getTime() ? '開始日時まで' : formatDateTime(deadline)}</dd>
           </dl>
           {/* 説明は、日時や会場の下、同じ枠の最後に置く */}
           {event.body && <Markdown text={event.body} className="event-body" />}
+          {status !== 'ended' && status !== 'draft' && status !== 'cancelled' && <AddToCalendar event={event} />}
         </section>
 
-        <RegistrationPanel event={event} status={status} me={me} comment={registration?.comment} />
+        <RegistrationPanel event={event} status={status} me={me} comment={registration?.comment} registered={registered} />
 
         {event.published && <Attendees eventId={event.id} me={me} registration={registration} />}
+        {event.published && <EventTopics eventId={event.id} />}
 
         {isAdminRole(me.role) && (
           <Link to={`/admin/events/${event.id}`} className="button-secondary">
@@ -129,6 +151,50 @@ function EventDetail({ event, registration, me }: { event: EventDoc; registratio
         )}
       </article>
     </main>
+  );
+}
+
+/** 住所の後ろに置く、地図を開くリンク（別のタブで開く） */
+function MapLink({ address }: { address: string }) {
+  const url = mapUrl(address);
+  if (!url) return null;
+  return (
+    <>
+      {' '}
+      <a href={url} target="_blank" rel="noopener noreferrer" className="map-link">
+        地図を開く
+      </a>
+    </>
+  );
+}
+
+/**
+ * カレンダーに追加する。Google カレンダーは予定の作成の画面を開き、それ以外（iPhone のカレンダー、Outlook など）には
+ * .ics ファイルを渡す。オンラインの接続先は載せず、イベントのページの URL を載せる
+ */
+function AddToCalendar({ event }: { event: EventDoc }) {
+  const url = eventPageUrl(location.origin, import.meta.env.BASE_URL, event.id);
+  const data = {
+    id: event.id,
+    title: event.title,
+    startAt: event.startAt.toDate(),
+    endAt: event.endAt.toDate(),
+    venue: event.venue,
+    address: event.address,
+  };
+  function downloadIcs() {
+    downloadText(icsText(data, url, location.hostname, new Date()), icsFileName(data), 'text/calendar;charset=utf-8');
+  }
+  return (
+    <div className="calendar-add" role="group" aria-label="カレンダーに追加">
+      <span className="calendar-add-label">カレンダーに追加</span>
+      <a className="button-secondary button-small" href={googleCalendarUrl(data, url)} target="_blank" rel="noopener noreferrer">
+        Google カレンダー
+      </a>
+      <button type="button" className="button-secondary button-small" onClick={downloadIcs}>
+        ほかのカレンダー（.ics）
+      </button>
+    </div>
   );
 }
 
@@ -152,9 +218,11 @@ interface RegistrationPanelProps {
   me: Member;
   /** 申し込んだときに書いたコメント */
   comment?: string;
+  /** 申し込んでいるか */
+  registered: boolean;
 }
 
-function RegistrationPanel({ event, status, me, comment }: RegistrationPanelProps) {
+function RegistrationPanel({ event, status, me, comment, registered }: RegistrationPanelProps) {
   const queryClient = useQueryClient();
   const [confirmingCancel, setConfirmingCancel] = useState(false);
   const [draft, setDraft] = useState('');
@@ -201,7 +269,7 @@ function RegistrationPanel({ event, status, me, comment }: RegistrationPanelProp
             disabled={busy}
             multiline
             rows={3}
-            help={`ひとことや、連絡があれば書いてください（任意。${LIMITS.registrationComment} 文字まで）。コメントは参加者の一覧に出て、メンバー全員が見られます。`}
+            help={`ひとことや、連絡があれば書いてください（任意。${LIMITS.registrationComment} 文字まで）。コメントは参加者の一覧に出て、メンバー全員が見られます。アレルギーや持病など、健康のことは書かずに、メニューの「問い合わせ」から管理者に伝えてください。`}
           />
           <button type="button" className="button-primary" disabled={busy} onClick={() => apply.mutate()}>
             申し込む
@@ -237,10 +305,126 @@ function RegistrationPanel({ event, status, me, comment }: RegistrationPanelProp
           {comment && <MyComment comment={comment} />}
         </>
       )}
-      {status === 'full' && <p>定員に達したため、申し込みを締め切りました。</p>}
+      {status === 'full' && <WaitlistPanel event={event} me={me} onChanged={refetch} />}
       {status === 'closed' && <p>申し込みは締め切りました。</p>}
       {status === 'ended' && <p>このイベントは終了しました。</p>}
       {status === 'draft' && <p>下書きのため、申し込めません。管理者だけが見られます。</p>}
+      {status === 'cancelled' && (
+        <>
+          <p>このイベントは中止になったため、申し込めません。</p>
+          {registered && <p className="help">申し込んでいた方の、キャンセルの手続きは要りません。</p>}
+        </>
+      )}
+    </section>
+  );
+}
+
+/**
+ * 満員のときのキャンセル待ち。登録すると、空きが出たときに管理者が古い順に繰り上げる。
+ * 繰り上がると、申し込み済みになり、受付のメールが届く
+ */
+function WaitlistPanel({ event, me, onChanged }: { event: EventDoc; me: Member; onChanged: () => Promise<void> }) {
+  const queryClient = useQueryClient();
+  const key = ['waitlist', event.id, me.uid];
+  const entry = useQuery({ queryKey: key, queryFn: () => getMyWaitlistEntry(db, event.id, me.uid) });
+  const [confirming, setConfirming] = useState(false);
+  const settled = async () => {
+    setConfirming(false);
+    await queryClient.invalidateQueries({ queryKey: key });
+    await onChanged();
+  };
+  const join = useMutation({ mutationFn: () => joinWaitlist(db, event.id, me), onSettled: settled });
+  const leave = useMutation({ mutationFn: () => leaveWaitlist(db, event.id, me.uid), onSettled: settled });
+  const busy = join.isPending || leave.isPending;
+
+  if (entry.isPending) return <p className="help">読み込み中…</p>;
+  if (entry.isError) return <LoadError />;
+
+  const error = join.isError
+    ? isPermissionDenied(join.error)
+      ? 'キャンセル待ちに登録できませんでした。締切を過ぎたか、空きが出て申し込めるようになった可能性があります。再読み込みしてください。'
+      : 'キャンセル待ちに登録できませんでした。通信状況を確認して、もう一度お試しください。'
+    : leave.isError
+      ? 'キャンセル待ちを取り消せませんでした。通信状況を確認して、もう一度お試しください。'
+      : null;
+
+  return (
+    <div className="stack">
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+      {entry.data ? (
+        confirming ? (
+          <div className="confirm" role="group" aria-label="取り消しの確認">
+            <p>キャンセル待ちを取り消します。よろしいですか？</p>
+            <div className="actions">
+              <button type="button" className="button-danger" disabled={busy} onClick={() => leave.mutate()}>
+                取り消す
+              </button>
+              <button type="button" className="button-secondary" disabled={busy} onClick={() => setConfirming(false)}>
+                やめる
+              </button>
+            </div>
+          </div>
+        ) : (
+          <>
+            <p className="done">キャンセル待ちに登録しています。</p>
+            <p className="help">
+              空きが出たら、管理者が登録の早い順に繰り上げます。繰り上がると申し込み済みになり、メールでお知らせします。
+            </p>
+            <button type="button" className="button-secondary" disabled={busy} onClick={() => setConfirming(true)}>
+              キャンセル待ちを取り消す
+            </button>
+          </>
+        )
+      ) : (
+        <>
+          <p>定員に達したため、申し込みを締め切りました。</p>
+          <p className="help">
+            キャンセル待ちに登録すると、空きが出たときに、管理者が登録の早い順に繰り上げます。繰り上がったら、メールでお知らせします。
+          </p>
+          <button type="button" className="button-primary" disabled={busy} onClick={() => join.mutate()}>
+            キャンセル待ちに登録する
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** このイベントについての掲示板の話題と、話題を立てるリンク。掲示板を使わないグループでは出さない */
+function EventTopics({ eventId }: { eventId: string }) {
+  const { state } = useSession();
+  const enabled = state.status === 'ready' && state.session.kind === 'member' && isBoardEnabled(state.session.group);
+  const topics = useQuery({ queryKey: boardKeys.eventTopics(eventId), queryFn: () => listEventTopics(db, eventId), enabled });
+  if (!enabled || topics.isPending) return null;
+  if (topics.isError) return <LoadError />;
+  return (
+    <section className="card stack" aria-labelledby="event-topics-title">
+      <h2 className="card-title" id="event-topics-title">
+        掲示板
+      </h2>
+      {topics.data.length === 0 ? (
+        <p className="help">このイベントについての話題は、まだありません。持ち物の相談や、終わったあとの感想などに使えます。</p>
+      ) : (
+        <ul className="list">
+          {topics.data.map((t) => (
+            <li key={t.id}>
+              <Link to={`/board/${t.id}`}>{t.title}</Link>
+              <span className="help">
+                {' '}
+                ・ {t.nickname}
+                {t.lastPostedAt && ` ・ ${formatDateTime(t.lastPostedAt.toDate())}`}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <Link to={`/board/new?event=${eventId}`} className="button-secondary">
+        このイベントについて話題を立てる
+      </Link>
     </section>
   );
 }

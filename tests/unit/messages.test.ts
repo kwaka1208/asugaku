@@ -75,12 +75,15 @@ describe('受付メールとリマインド', () => {
     expect(mail.text).toContain('日時：2026年12月5日(土) 10:00〜12:00');
     expect(mail.text).toContain('会場：中部公民館');
     expect(mail.text).toContain('住所：奈良市三条本町');
+    expect(mail.text).toContain('地図：https://www.google.com/maps/search/?api=1&query=');
     expect(mail.text).toContain(`${siteUrl}/events/ev1`);
     expect(mail.text).toContain('2026年12月5日(土) 10:00 まで受け付けます');
   });
 
   it('住所がなければ、住所の行を出さない', () => {
-    expect(confirmationMail('テストの会', siteUrl, { ...event, address: '' }, 'はなこ').text).not.toContain('住所：');
+    const text = confirmationMail('テストの会', siteUrl, { ...event, address: '' }, 'はなこ').text;
+    expect(text).not.toContain('住所：');
+    expect(text).not.toContain('地図：');
   });
 
   it('会場で開くイベントには、接続先の行を出さない', () => {

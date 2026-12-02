@@ -146,6 +146,7 @@ describe('イベントのお知らせ', () => {
       onlineAccess: '',
       capacity: 10000,
       published: true,
+      cancelled: false,
     };
     const mail = announcementMail(event, eventPageUrl('https://example.github.io', '/asugaku/', 'abc'));
     await assertSucceeds(
@@ -178,13 +179,17 @@ describe('変更と削除', () => {
     await assertSucceeds(deleteMail(userDb('owner'), 'm1'));
   });
 
-  it('送信済みや、送り始めたメールは削除できない', async () => {
-    await seedMail('sent', { status: 'sent', deliveredUids: ['alice', 'bob'] });
+  it('送り始めて途中のメールは削除できない', async () => {
     await seedMail('partway', { status: 'pending', deliveredUids: ['alice'] });
-    await seedMail('failed', { status: 'failed', deliveredUids: [] });
-    await assertFails(deleteMail(userDb('admin'), 'sent'));
     await assertFails(deleteMail(userDb('admin'), 'partway'));
-    await assertFails(deleteMail(userDb('admin'), 'failed'));
+  });
+
+  it('送り終えた（送信済み・失敗）メールは、記録として管理者が削除できる', async () => {
+    await seedMail('sent', { status: 'sent', deliveredUids: ['alice', 'bob'] });
+    await seedMail('failed', { status: 'failed', deliveredUids: [] });
+    await assertFails(deleteMail(userDb('alice'), 'sent'));
+    await assertSucceeds(deleteMail(userDb('admin'), 'sent'));
+    await assertSucceeds(deleteMail(userDb('owner'), 'failed'));
   });
 
   it('参加者は削除できない', async () => {

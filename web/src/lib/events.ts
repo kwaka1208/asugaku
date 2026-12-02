@@ -33,8 +33,12 @@ export interface EventDoc {
   capacity: number | null;
   /** false は下書き（管理者だけが見られる） */
   published: boolean;
+  /** 中止にしたか。中止のイベントには申し込めない（申込の記録は残す）。古いイベントにはないので false とみなす */
+  cancelled: boolean;
   /** 申込数。申込とキャンセルで ±1 する */
   registrationCount: number;
+  /** キャンセル待ちの人数。登録・取り消し・繰り上げで ±1 する。ない古いイベントは 0 人 */
+  waitlistCount?: number;
   createdAt: Timestamp | null;
   updatedAt: Timestamp | null;
 }
@@ -53,6 +57,7 @@ export interface EventInput {
   onlineAccess: string;
   capacity: number | null;
   published: boolean;
+  cancelled: boolean;
 }
 
 /** オンラインのイベントの会場の表示。ルール（firebase/firestore.rules）と合わせる */
@@ -73,7 +78,12 @@ function onlineRef(db: Firestore, id: string) {
 
 function fromSnap(snap: DocumentSnapshot): EventDoc {
   // online がない古いイベントは、会場で開くものとして扱う
-  return { ...(snap.data() as Omit<EventDoc, 'id'>), online: snap.get('online') === true, id: snap.id };
+  return {
+    ...(snap.data() as Omit<EventDoc, 'id'>),
+    online: snap.get('online') === true,
+    cancelled: snap.get('cancelled') === true,
+    id: snap.id,
+  };
 }
 
 /** 画面の入力を、保存する項目に変える（申込数・作成日時は含めない） */
@@ -89,6 +99,7 @@ function fieldsOf(input: EventInput) {
     online: input.online,
     capacity: input.capacity,
     published: input.published,
+    cancelled: input.cancelled,
   };
 }
 

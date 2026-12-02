@@ -10,7 +10,7 @@ import { getEvent } from '@/lib/events';
 import { db } from '@/lib/firebase';
 import { LIMITS } from '@/lib/limits';
 import { createMail, recipientOf, type MailRecipient } from '@/lib/mails';
-import { allTags, listMembers, membersWithTags, tagsOf, type Member } from '@/lib/membership';
+import { allTags, listMembers, membersWithTags, tagsOf, type Member, wantsAnnouncements } from '@/lib/membership';
 import { listRegistrations } from '@/lib/registrations';
 import { adminEventsKey } from './adminEventsKey';
 import { mailsKey, membersKey } from './adminKeys';
@@ -55,17 +55,22 @@ function MailForm({
   const [body, setBody] = useState('');
   const [errors, setErrors] = useState<string[]>([]);
   const [confirming, setConfirming] = useState(false);
+  // メンバー全員に送るとき、お知らせを受け取らない設定の人にも送るか（大事な連絡のときだけ）
+  const [includeOptedOut, setIncludeOptedOut] = useState(false);
+  const optedOut = members.filter((m) => !wantsAnnouncements(m)).length;
 
   const recipients = useMemo(() => {
     if (mode === 'event') return eventRecipients?.recipients ?? [];
     const list =
       mode === 'all'
-        ? members
+        ? includeOptedOut
+          ? members
+          : members.filter(wantsAnnouncements)
         : mode === 'tag'
           ? membersWithTags(members, selectedTags)
           : members.filter((m) => selected.has(m.uid));
     return list.map(recipientOf);
-  }, [mode, members, selected, selectedTags, eventRecipients]);
+  }, [mode, members, selected, selectedTags, eventRecipients, includeOptedOut]);
 
   const save = useMutation({
     mutationFn: () => createMail(db, me, { subject: subject.trim(), body: body.trim(), recipients }),
@@ -106,8 +111,19 @@ function MailForm({
           )}
           <label className="checkbox">
             <input type="radio" name="mode" checked={mode === 'all'} onChange={() => setMode('all')} />
-            <span>メンバー全員（{members.length} 人）</span>
+            <span>メンバー全員（{includeOptedOut ? members.length : members.length - optedOut} 人）</span>
           </label>
+          {mode === 'all' && optedOut > 0 && (
+            <div className="pick-list">
+              <span className="help">
+                お知らせを受け取らない設定にしている {optedOut} 人には送りません。
+              </span>
+              <label className="checkbox">
+                <input type="checkbox" checked={includeOptedOut} onChange={(e) => setIncludeOptedOut(e.target.checked)} />
+                <span>この人たちにも送る（全員に必ず伝えたい、大事な連絡のときだけ）</span>
+              </label>
+            </div>
+          )}
           {tags.length > 0 && (
             <label className="checkbox">
               <input type="radio" name="mode" checked={mode === 'tag'} onChange={() => setMode('tag')} />

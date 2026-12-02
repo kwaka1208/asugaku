@@ -4,9 +4,11 @@ export const LIMITS = {
   groupDescription: 2000,
   /** ログインする前の人にだけ出すメッセージ */
   guestMessage: 2000,
+  /** 個人情報の扱い（Markdown） */
+  privacyPolicy: 10000,
   personName: 100,
   reason: 1000,
-  /** イベントに申し込むときのコメント（管理者だけが読む） */
+  /** イベントに申し込むときのコメント（参加者の一覧に出て、メンバー全員が読める） */
   registrationComment: 200,
   eventTitle: 100,
   eventBody: 10000,

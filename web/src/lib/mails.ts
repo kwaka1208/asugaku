@@ -81,7 +81,12 @@ export async function deleteMail(db: Firestore, id: string): Promise<void> {
   await deleteDoc(doc(db, 'mails', id));
 }
 
-/** 送信前で、削除できるか（ルールと同じ条件） */
-export function isMailDeletable(mail: MailDoc): boolean {
+/** 送信前で、送るのをやめて削除できるか */
+export function isMailCancelable(mail: MailDoc): boolean {
   return mail.status === 'pending' && (mail.deliveredUids?.length ?? 0) === 0;
+}
+
+/** 送り終えたか（送信済み・一部失敗）。記録として削除できる */
+export function isMailFinished(mail: MailDoc): boolean {
+  return mail.status === 'sent' || mail.status === 'failed';
 }

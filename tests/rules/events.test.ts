@@ -64,6 +64,7 @@ const INPUT: EventInput = {
   onlineAccess: '',
   capacity: 10,
   published: true,
+  cancelled: false,
 };
 
 async function seed(fn: (db: Firestore) => Promise<unknown>) {
@@ -216,6 +217,33 @@ describe('作成', () => {
     await assertSucceeds(createEvent(userDb('admin'), { ...INPUT, capacity: null }));
   });
 
+  it('中止の項目（cancelled）がなくても、あっても作成できる', async () => {
+    await assertSucceeds(createEvent(userDb('admin'), INPUT));
+    const raw = { ...INPUT };
+    await assertSucceeds(
+      setDoc(doc(collection(userDb('admin'), 'events')), {
+        title: raw.title,
+        body: raw.body,
+        startAt: Timestamp.fromDate(raw.startAt),
+        endAt: Timestamp.fromDate(raw.endAt),
+        deadlineAt: Timestamp.fromDate(raw.deadlineAt!),
+        venue: raw.venue,
+        address: raw.address,
+        online: false,
+        capacity: raw.capacity,
+        published: true,
+        registrationCount: 0,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  it('中止の古いイベント（cancelled がない）は、中止でないものとして読める', async () => {
+    await seedEvent('old');
+    expect((await getEvent(userDb('admin'), 'old'))?.cancelled).toBe(false);
+  });
+
   it('下書きで作成できる', async () => {
     await assertSucceeds(createEvent(userDb('admin'), { ...INPUT, published: false }));
   });
@@ -276,6 +304,23 @@ describe('編集', () => {
     expect(event?.title).toBe('新しいタイトル');
     expect(event?.published).toBe(false);
     expect(event?.registrationCount).toBe(5);
+  });
+
+  it('管理者は中止にでき、元にも戻せる。申込数は変わらない', async () => {
+    await assertSucceeds(updateEvent(userDb('admin'), 'ev', { ...INPUT, cancelled: true }));
+    expect((await getEvent(userDb('admin'), 'ev'))?.cancelled).toBe(true);
+    expect((await getEvent(userDb('admin'), 'ev'))?.registrationCount).toBe(5);
+    await assertSucceeds(updateEvent(userDb('admin'), 'ev', { ...INPUT, cancelled: false }));
+    expect((await getEvent(userDb('admin'), 'ev'))?.cancelled).toBe(false);
+  });
+
+  it('中止は真偽値でなければならない', async () => {
+    const db = userDb('admin');
+    await assertFails(updateDoc(doc(db, 'events', 'ev'), { cancelled: 'yes', updatedAt: serverTimestamp() }));
+  });
+
+  it('参加者は中止にできない', async () => {
+    await assertFails(updateEvent(userDb('alice'), 'ev', { ...INPUT, cancelled: true }));
   });
 
   it('参加者は編集できない', async () => {

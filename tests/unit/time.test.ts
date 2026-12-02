@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  digestWindow,
   formatDateTime,
   formatEventDate,
   isReminderDue,
@@ -63,5 +64,26 @@ describe('REMINDER_HOUR', () => {
 
   it('範囲の外や整数でない値はエラー', () => {
     for (const v of ['24', '-1', '18.5', 'abc']) expect(() => parseReminderHour(v)).toThrow();
+  });
+});
+
+describe('掲示板のまとめの期間', () => {
+  it('月曜日の指定の時刻を過ぎたら、前の週（月曜 0:00〜次の月曜 0:00）を返す', () => {
+    const w = digestWindow(new Date('2026-12-07T08:30:00+09:00'), 8);
+    expect(w).toEqual({
+      week: '2026-12-07',
+      from: new Date('2026-11-30T00:00:00+09:00'),
+      to: new Date('2026-12-07T00:00:00+09:00'),
+    });
+  });
+
+  it('月曜日の指定の時刻より前は送らない', () => {
+    expect(digestWindow(new Date('2026-12-07T07:59:00+09:00'), 8)).toBeNull();
+  });
+
+  it('月曜日のうちは送り、ほかの曜日は送らない', () => {
+    expect(digestWindow(new Date('2026-12-07T23:59:00+09:00'), 8)?.week).toBe('2026-12-07');
+    expect(digestWindow(new Date('2026-12-08T09:00:00+09:00'), 8)).toBeNull();
+    expect(digestWindow(new Date('2026-12-13T09:00:00+09:00'), 8)).toBeNull();
   });
 });

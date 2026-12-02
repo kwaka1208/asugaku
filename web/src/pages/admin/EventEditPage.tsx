@@ -2,13 +2,15 @@
 // 公開して保存するときに選べば、メンバー全員へのお知らせのメールも作る（lib/announce.ts）
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useId, useState, type FormEvent } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useAdminMember } from '@/components/RequireAdmin';
 import { Loading, LoadError } from '@/components/Status';
 import { TextField } from '@/components/TextField';
 import { announcementMail, announcementRecipients, eventPageUrl } from '@/lib/announce';
+import { changeMail, changedItemLabel, eventChanges } from '@/lib/eventChange';
+import { listRegistrations } from '@/lib/registrations';
 import { isPermissionDenied } from '@/lib/errors';
-import { emptyEventForm, eventToForm, formToInput, withStartAt, type EventFormValues } from '@/lib/eventForm';
+import { copyForm, emptyEventForm, eventToForm, formToInput, withStartAt, type EventFormValues } from '@/lib/eventForm';
 import {
   ONLINE_VENUE,
   createEvent,
@@ -22,13 +24,28 @@ import {
 import { db } from '@/lib/firebase';
 import { LIMITS } from '@/lib/limits';
 import { createMail, recipientOf } from '@/lib/mails';
-import { listMembers } from '@/lib/membership';
+import { listMembers, wantsAnnouncements } from '@/lib/membership';
 import { adminEventsKey } from './adminEventsKey';
 import { mailsKey } from './adminKeys';
 import { Registrants } from './Registrants';
+import { Waitlist } from './Waitlist';
 
 export function EventNewPage() {
-  return <EventForm event={null} />;
+  // ?from=<イベントの ID> なら、そのイベントを複製する
+  const [params] = useSearchParams();
+  const from = params.get('from');
+  const source = useQuery({ queryKey: [...adminEventsKey, from], queryFn: () => getEvent(db, from!), enabled: !!from });
+  const access = useQuery({
+    queryKey: [...adminEventsKey, from, 'online'],
+    queryFn: () => getOnlineAccess(db, from!),
+    enabled: !!source.data?.online,
+  });
+  if (!from) return <EventForm event={null} />;
+  if (source.isPending || (source.data?.online && access.isPending)) return <Loading />;
+  if (source.isError || access.isError) return <LoadError />;
+  if (!source.data) return <EventForm event={null} />;
+  const initial = copyForm(eventToForm(source.data, access.data ?? ''), new Date());
+  return <EventForm key={from} event={null} initial={initial} copiedFrom={source.data.title} />;
 }
 
 export function EventEditPage() {
@@ -62,16 +79,37 @@ export function EventEditPage() {
   );
 }
 
-function EventForm({ event, onlineAccess = '' }: { event: EventDoc | null; onlineAccess?: string }) {
+function EventForm({
+  event,
+  onlineAccess = '',
+  initial,
+  copiedFrom,
+}: {
+  event: EventDoc | null;
+  onlineAccess?: string;
+  /** 複製するときの最初の値 */
+  initial?: EventFormValues;
+  /** 複製したときの元のイベントのタイトル */
+  copiedFrom?: string;
+}) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const me = useAdminMember();
-  const [values, setValues] = useState<EventFormValues>(event ? eventToForm(event, onlineAccess) : emptyEventForm);
+  const [values, setValues] = useState<EventFormValues>(
+    event ? eventToForm(event, onlineAccess) : (initial ?? emptyEventForm),
+  );
   const [errors, setErrors] = useState<string[]>([]);
   const formId = useId();
   // 保存したら、メンバー全員にお知らせのメールを作る（公開するときだけ選べる。うっかり送らないよう、最初は外しておく）
   const [announce, setAnnounce] = useState(false);
   const registrationCount = event?.registrationCount ?? 0;
+  // 申込があるイベントの日時・会場などを変えたり、中止にしたりしたときに、申込者に知らせる。
+  // 知らせる中身があるときだけ選べ、最初から選んである（申込者が知らないままになるのを防ぐため）
+  const [notifyRegistrants, setNotifyRegistrants] = useState(true);
+  const preview = formToInput(values, registrationCount);
+  const changes = event && preview.ok ? eventChanges(event, onlineAccess, preview.input) : [];
+  const cancelling = !!event && values.cancelled && !event.cancelled;
+  const canNotify = !!event && registrationCount > 0 && event.published && (cancelling || (changes.length > 0 && !values.cancelled));
 
   const set =
     <K extends keyof EventFormValues>(key: K) =>
@@ -83,11 +121,22 @@ function EventForm({ event, onlineAccess = '' }: { event: EventDoc | null; onlin
       let id = event?.id;
       if (id) await updateEvent(db, id, input);
       else id = await createEvent(db, input);
-      if (announce && input.published) {
+      if (event && canNotify && notifyRegistrants) {
+        try {
+          const registrants = await listRegistrations(db, id);
+          const mail = changeMail(input, changes, eventPageUrl(location.origin, import.meta.env.BASE_URL, id), cancelling);
+          if (registrants.length > 0) {
+            await createMail(db, me, { ...mail, recipients: registrants.map(recipientOf).slice(0, LIMITS.mailRecipients) });
+          }
+        } catch {
+          return { announceFailed: true };
+        }
+      }
+      if (announce && input.published && !input.cancelled) {
         try {
           const members = await listMembers(db);
           const mail = announcementMail(input, eventPageUrl(location.origin, import.meta.env.BASE_URL, id));
-          await createMail(db, me, { ...mail, recipients: announcementRecipients(members.map(recipientOf)) });
+          await createMail(db, me, { ...mail, recipients: announcementRecipients(members.filter(wantsAnnouncements).map(recipientOf)) });
         } catch {
           return { announceFailed: true };
         }
@@ -126,7 +175,13 @@ function EventForm({ event, onlineAccess = '' }: { event: EventDoc | null; onlin
         <Link to="/admin/events">← イベント管理</Link>
       </p>
       <h1>{event ? 'イベントを編集' : '新しいイベント'}</h1>
+      {copiedFrom && (
+        <p className="notice" role="status">
+          「{copiedFrom}」を複製しました。日時は、同じ曜日・時刻のまま、これから先のいちばん近い週にしてあります。下書きになっているので、内容を確かめてから公開してください。
+        </p>
+      )}
       {event && <Registrants eventId={event.id} />}
+      {event && <Waitlist event={event} />}
       <form className="card" onSubmit={handleSubmit} noValidate aria-labelledby={`${formId}-title`}>
         <h2 className="card-title" id={`${formId}-title`}>
           イベントの内容
@@ -192,11 +247,19 @@ function EventForm({ event, onlineAccess = '' }: { event: EventDoc | null; onlin
           <input type="checkbox" checked={values.published} onChange={(e) => set('published')(e.target.checked)} />
           <span>公開する（チェックを外すと下書きになり、管理者だけが見られます）</span>
         </label>
+        {event && (
+          <label className="checkbox">
+            <input type="checkbox" checked={values.cancelled} onChange={(e) => set('cancelled')(e.target.checked)} />
+            <span>
+              中止にする（メンバーにはイベントが「中止」と表示され、申し込めなくなります。申込の記録は残ります。外すと元に戻ります）
+            </span>
+          </label>
+        )}
         <label className="checkbox">
           <input
             type="checkbox"
-            checked={announce && values.published}
-            disabled={!values.published}
+            checked={announce && values.published && !values.cancelled}
+            disabled={!values.published || values.cancelled}
             onChange={(e) => setAnnounce(e.target.checked)}
           />
           <span>
@@ -204,6 +267,19 @@ function EventForm({ event, onlineAccess = '' }: { event: EventDoc | null; onlin
             を、次の毎時の送信で送ります。接続先は載せません。送る前なら「メール」の画面から取りやめられます）
           </span>
         </label>
+        {canNotify && (
+          <div className="notice-warning" role="status">
+            <label className="checkbox">
+              <input type="checkbox" checked={notifyRegistrants} onChange={(e) => setNotifyRegistrants(e.target.checked)} />
+              <span>
+                {cancelling
+                  ? `保存したら、申込者 ${registrationCount} 人に、中止をメールで知らせる`
+                  : `保存したら、申込者 ${registrationCount} 人に、変更（${changes.map(changedItemLabel).join('、')}）をメールで知らせる`}
+                （次の毎時の送信で送ります。送る前なら「メール」の画面から取りやめられます）
+              </span>
+            </label>
+          </div>
+        )}
 
         {errors.length > 0 && (
           <ul className="error" role="alert">
@@ -227,6 +303,16 @@ function EventForm({ event, onlineAccess = '' }: { event: EventDoc | null; onlin
           </Link>
         </div>
       </form>
+
+      {event && (
+        <section className="card">
+          <h2 className="card-title">イベントの複製</h2>
+          <p>このイベントの内容で、新しいイベント（下書き）を作ります。定例会の次の回を作るときに使います。申込者は写しません。</p>
+          <Link to={`/admin/events/new?from=${event.id}`} className="button-secondary">
+            このイベントを複製する
+          </Link>
+        </section>
+      )}
 
       {event && <DeleteSection event={event} />}
     </main>
@@ -306,7 +392,7 @@ function DeleteSection({ event }: { event: EventDoc }) {
       <section className="card">
         <h2 className="card-title">イベントの削除</h2>
         <p>
-          申込があるイベントは削除できません。参加者に見せたくないときは、「公開する」のチェックを外して下書きにしてください。
+          申込があるイベントは削除できません。取りやめるときは、「中止にする」にチェックを入れて保存してください（申込者にメールで知らせられます）。
         </p>
       </section>
     );

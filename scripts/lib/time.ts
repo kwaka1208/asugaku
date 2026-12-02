@@ -15,6 +15,22 @@ export function jstStartOfDay(d: Date, days = 0): Date {
   return new Date(Date.UTC(year, month - 1, day + days) - JST_OFFSET);
 }
 
+/**
+ * 掲示板の週 1 回のまとめの対象期間。月曜日の 0:00（JST）から数えて、前の 7 日間。
+ * 送るのは月曜日の hour 時（JST）から、その日のうちだけ。それ以外は null（週の途中で受け取る設定にした人に、すぐ届かないように）。
+ * week は送った回を覚えるための、その月曜日の日付（例：2026-12-07）
+ */
+export function digestWindow(now: Date, hour: number): { week: string; from: Date; to: Date } | null {
+  const t = new Date(now.getTime() + JST_OFFSET);
+  // 月曜日を 0 にした曜日
+  if (t.getUTCDay() !== 1) return null;
+  const monday = jstStartOfDay(now);
+  if (now.getTime() < monday.getTime() + hour * HOUR) return null;
+  const { year, month, day } = jstDate(monday);
+  const week = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  return { week, from: new Date(monday.getTime() - 7 * 24 * HOUR), to: monday };
+}
+
 /** リマインドを送り始める時刻：開催前日の hour 時（JST） */
 export function reminderAt(startAt: Date, hour: number): Date {
   return new Date(jstStartOfDay(startAt, -1).getTime() + hour * HOUR);
@@ -26,6 +42,16 @@ export function reminderAt(startAt: Date, hour: number): Date {
  */
 export function isReminderDue(startAt: Date, hour: number, now: Date): boolean {
   return now >= reminderAt(startAt, hour) && now < jstStartOfDay(startAt);
+}
+
+/**
+ * 今の開催日時に向けたリマインドを、もう送ったか。送ったときの開催日時（remindedFor）が今の開催日時と違えば、
+ * 日時が変わる前の回に送ったものなので、送っていないとみなす（開催日を後ろにずらしたときに、新しい日の前日に送り直すため）。
+ * remindedFor のない古い記録は、送ったものとみなす
+ */
+export function wasReminded(remindedAt: Date | null, remindedFor: Date | null, startAt: Date): boolean {
+  if (remindedAt === null) return false;
+  return remindedFor === null || remindedFor.getTime() === startAt.getTime();
 }
 
 const dateFormat = new Intl.DateTimeFormat('ja-JP', {

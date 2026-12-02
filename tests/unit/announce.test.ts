@@ -15,6 +15,7 @@ const event: EventInput = {
   onlineAccess: '',
   capacity: 20,
   published: true,
+  cancelled: false,
 };
 const url = 'https://example.github.io/asugaku/events/abc';
 

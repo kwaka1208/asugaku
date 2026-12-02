@@ -1,6 +1,7 @@
 import { Timestamp } from 'firebase/firestore';
 import { describe, expect, it } from 'vitest';
 import {
+  copyForm,
   emptyEventForm,
   eventToForm,
   formToInput,
@@ -132,6 +133,7 @@ describe('保存されたイベントを編集フォームの値にする', () =
     online: false,
     capacity: null,
     published: false,
+    cancelled: false,
     registrationCount: 0,
     createdAt: null,
     updatedAt: null,
@@ -185,5 +187,44 @@ describe('開始日時を選んだとき', () => {
   it('開始日時を消したときは、終了日時を入れない', () => {
     const next = withStartAt({ ...emptyEventForm, startAt: '2026-12-05T12:00' }, '');
     expect(next).toEqual(emptyEventForm);
+  });
+});
+
+describe('イベントの複製', () => {
+  const source: EventFormValues = {
+    ...valid,
+    startAt: '2026-11-07T10:00',
+    endAt: '2026-11-07T12:00',
+    deadlineAt: '2026-11-06T18:00',
+  };
+
+  it('曜日・時刻・長さ・締切までの間隔を保って、開始が今より後になる週まで進め、下書きにする', () => {
+    // 11/7（土）の回を、12/2 に複製すると、12/5（土）になる
+    const copied = copyForm(source, new Date(2026, 11, 2, 9, 0));
+    expect(copied.startAt).toBe('2026-12-05T10:00');
+    expect(copied.endAt).toBe('2026-12-05T12:00');
+    expect(copied.deadlineAt).toBe('2026-12-04T18:00');
+    expect(copied.published).toBe(false);
+    expect(copied.title).toBe(source.title);
+    expect(copied.venue).toBe(source.venue);
+  });
+
+  it('元が先の日付なら、1 週間後にする', () => {
+    const copied = copyForm(source, new Date(2026, 10, 1));
+    expect(copied.startAt).toBe('2026-11-14T10:00');
+  });
+
+  it('進めた締切がもう過ぎていれば、締切を空にする', () => {
+    // 12/5（土）10:00 の回の締切は 12/4 18:00。12/4 の 20 時に複製すると締切は過ぎている
+    expect(copyForm(source, new Date(2026, 11, 4, 20, 0)).deadlineAt).toBe('');
+  });
+
+  it('締切が空なら空のまま', () => {
+    expect(copyForm({ ...source, deadlineAt: '' }, new Date(2026, 10, 1)).deadlineAt).toBe('');
+  });
+
+  it('月をまたいでも日付を正しく進める', () => {
+    const copied = copyForm({ ...source, startAt: '2026-12-26T10:00', endAt: '2026-12-26T12:00', deadlineAt: '' }, new Date(2026, 11, 27));
+    expect(copied.startAt).toBe('2027-01-02T10:00');
   });
 });

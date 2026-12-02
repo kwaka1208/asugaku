@@ -1,6 +1,6 @@
 // 参加申し込み。未登録のユーザーが申し込み、承認を待つ
 import { useState, type FormEvent } from 'react';
-import { Navigate } from 'react-router';
+import { Link, Navigate } from 'react-router';
 import { LoadError, Loading } from '@/components/Status';
 import { TextField } from '@/components/TextField';
 import { auth, db } from '@/lib/firebase';
@@ -23,17 +23,33 @@ export function JoinPage() {
     case 'member':
       return <Navigate to="/events" replace />;
     case 'newcomer':
-      return <ApplicationForm user={session.user} groupName={session.group.name} />;
+      return (
+        <ApplicationForm
+          user={session.user}
+          groupName={session.group.name}
+          hasPrivacyPolicy={!!session.group.privacyPolicy?.trim()}
+        />
+      );
     case 'pending':
       return <PendingApplication application={session.application} />;
   }
 }
 
-function ApplicationForm({ user, groupName }: { user: SignedInUser; groupName: string }) {
+function ApplicationForm({
+  user,
+  groupName,
+  hasPrivacyPolicy,
+}: {
+  user: SignedInUser;
+  groupName: string;
+  /** 個人情報の扱いを書いてあれば、読んで同意してもらってから申し込む */
+  hasPrivacyPolicy: boolean;
+}) {
   const { refresh } = useSession();
   const [realName, setRealName] = useState(auth.currentUser?.displayName ?? '');
   const [nickname, setNickname] = useState('');
   const [reason, setReason] = useState('');
+  const [agreed, setAgreed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -78,12 +94,23 @@ function ApplicationForm({ user, groupName }: { user: SignedInUser; groupName: s
           help="グループの中で表示する名前です。"
         />
         <TextField label="参加申し込みの理由" value={reason} onChange={setReason} maxLength={LIMITS.reason} required multiline />
+        {hasPrivacyPolicy && (
+          <label className="checkbox">
+            <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
+            <span>
+              <Link to="/privacy" target="_blank" rel="noopener">
+                個人情報の扱い
+              </Link>
+              を読み、同意します
+            </span>
+          </label>
+        )}
         {error && (
           <p className="error" role="alert">
             {error}
           </p>
         )}
-        <button type="submit" className="button-primary" disabled={busy}>
+        <button type="submit" className="button-primary" disabled={busy || (hasPrivacyPolicy && !agreed)}>
           申し込む
         </button>
       </form>

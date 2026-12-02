@@ -1,4 +1,5 @@
 // 通知メールの文面。Firestore には触らず、渡された値から件名と本文を組み立てる。
+import { mapUrl } from '../../web/src/lib/calendar';
 import { formatDateTime, formatEventDate } from './time';
 export interface Mail {
   subject: string;
@@ -59,6 +60,65 @@ export function registrationsMail(groupName: string, siteUrl: string, registrati
   return {
     subject: `【${groupName}】イベントへの新しい申込が ${registrations.length} 件あります`,
     text: [`${groupName} のイベントに、新しい申込がありました。`, '', ...lines].join('\n'),
+  };
+}
+
+/** 空きが出たキャンセル待ちの通知に載せる内容 */
+export interface WaitlistSummary {
+  eventId: string;
+  eventTitle: string;
+  /** 空いている人数 */
+  seats: number;
+  /** キャンセル待ちの人数 */
+  waiting: number;
+}
+
+/** 管理者宛て：キャンセル待ちの人がいるイベントに空きが出たことを知らせる（繰り上げは管理者が画面で行う） */
+export function waitlistMail(groupName: string, siteUrl: string, items: WaitlistSummary[]): Mail {
+  const lines: string[] = [];
+  for (const w of items) {
+    lines.push(`■ ${w.eventTitle}`, `空き ${w.seats} 人・キャンセル待ち ${w.waiting} 人`, pageUrl(siteUrl, `/admin/events/${w.eventId}`), '');
+  }
+  return {
+    subject: `【${groupName}】キャンセル待ちのあるイベントに空きが出ました`,
+    text: [
+      `${groupName} の次のイベントに空きが出ました。キャンセル待ちの人がいるあいだは、ほかの人は申し込めません。`,
+      'イベントの画面の「キャンセル待ち」から、登録の早い順に繰り上げてください。',
+      '',
+      ...lines,
+    ].join('\n'),
+  };
+}
+
+/** 掲示板のまとめに載せる、話題 1 つ */
+export interface DigestTopic {
+  topicId: string;
+  title: string;
+  /** その週に立てた話題か */
+  isNew: boolean;
+  /** その週の返信の数 */
+  replies: number;
+}
+
+/** 本人宛て：掲示板の週 1 回のまとめ（受け取る設定にした人だけ） */
+export function boardDigestMail(groupName: string, siteUrl: string, nickname: string, topics: DigestTopic[]): Mail {
+  const lines: string[] = [];
+  for (const t of topics) {
+    const what = [t.isNew ? '新しい話題' : '', t.replies > 0 ? `返信 ${t.replies} 件` : ''].filter(Boolean).join('・');
+    lines.push(`■ ${t.title}（${what}）`, pageUrl(siteUrl, `/board/${t.topicId}`), '');
+  }
+  return {
+    subject: `【${groupName}】掲示板のまとめ（${topics.length} 件の話題）`,
+    text: [
+      `${nickname} さん`,
+      '',
+      `${groupName} の掲示板で、先週書き込みのあった話題です。`,
+      '',
+      ...lines,
+      'このメールを止めるときは、マイページの「メールの受け取り」で変えられます。',
+      pageUrl(siteUrl, '/me'),
+      '',
+    ].join('\n'),
   };
 }
 
@@ -163,26 +223,37 @@ function eventLines(siteUrl: string, event: EventSummary): string[] {
     `■ ${event.title}`,
     `日時：${formatEventDate(event.startAt, event.endAt)}`,
     `会場：${event.venue}`,
-    ...(event.address ? [`住所：${event.address}`] : []),
+    ...(event.address ? [`住所：${event.address}`, `地図：${mapUrl(event.address)}`] : []),
     ...(event.online
       ? event.onlineAccess
         ? ['接続先：', event.onlineAccess.trim()]
         : ['接続先：決まりしだい、イベントのページに表示します。']
       : []),
     '',
-    'イベントの詳細は、次のページをご覧ください。',
+    'イベントの詳細は、次のページをご覧ください。カレンダーへの追加も、このページからできます。',
     pageUrl(siteUrl, `/events/${event.id}`),
   ];
 }
 
 /** 本人宛て：イベントへの申込を受け付けたことを知らせる */
-export function confirmationMail(groupName: string, siteUrl: string, event: EventSummary, nickname: string): Mail {
+export function confirmationMail(
+  groupName: string,
+  siteUrl: string,
+  event: EventSummary,
+  nickname: string,
+  /** キャンセル待ちから繰り上げた申込なら true */
+  fromWaitlist = false,
+): Mail {
   return {
-    subject: `【${groupName}】お申し込みを受け付けました：${event.title}`,
+    subject: fromWaitlist
+      ? `【${groupName}】キャンセル待ちから参加が決まりました：${event.title}`
+      : `【${groupName}】お申し込みを受け付けました：${event.title}`,
     text: [
       `${nickname} さん`,
       '',
-      `${groupName} です。次のイベントへのお申し込みを受け付けました。`,
+      fromWaitlist
+        ? `${groupName} です。キャンセル待ちに登録いただいていた次のイベントに空きが出たので、参加が決まりました。`
+        : `${groupName} です。次のイベントへのお申し込みを受け付けました。`,
       '',
       ...eventLines(siteUrl, event),
       '',
