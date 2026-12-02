@@ -6,6 +6,7 @@ import {
   formToInput,
   fromLocalInput,
   toLocalInput,
+  withStartAt,
   type EventFormValues,
 } from '../../web/src/lib/eventForm';
 import type { EventDoc } from '../../web/src/lib/events';
@@ -154,5 +155,35 @@ describe('保存されたイベントを編集フォームの値にする', () =
     const form = eventToForm({ ...event, deadlineAt: Timestamp.fromDate(new Date(2026, 11, 1, 23, 59)), capacity: 8 });
     expect(form.deadlineAt).toBe('2026-12-01T23:59');
     expect(form.capacity).toBe('8');
+  });
+});
+
+describe('開始日時を選んだとき', () => {
+  it('空から選ぶと時刻を 12:00 にし、終了日時に 2 時間後を入れる', () => {
+    const next = withStartAt(emptyEventForm, '2026-12-05T09:37');
+    expect(next.startAt).toBe('2026-12-05T12:00');
+    expect(next.endAt).toBe('2026-12-05T14:00');
+  });
+
+  it('入れてある開始日時を変えたときは、時刻をそのまま使う', () => {
+    const next = withStartAt({ ...emptyEventForm, startAt: '2026-12-05T12:00' }, '2026-12-05T10:30');
+    expect(next.startAt).toBe('2026-12-05T10:30');
+    expect(next.endAt).toBe('2026-12-05T12:30');
+  });
+
+  it('終了日時を入れてあれば変えない', () => {
+    const next = withStartAt({ ...emptyEventForm, endAt: '2026-12-06T18:00' }, '2026-12-05T09:00');
+    expect(next.startAt).toBe('2026-12-05T12:00');
+    expect(next.endAt).toBe('2026-12-06T18:00');
+  });
+
+  it('2 時間後が翌日になるときも正しく入れる', () => {
+    const next = withStartAt({ ...emptyEventForm, startAt: '2026-12-05T12:00' }, '2026-12-31T23:00');
+    expect(next.endAt).toBe('2027-01-01T01:00');
+  });
+
+  it('開始日時を消したときは、終了日時を入れない', () => {
+    const next = withStartAt({ ...emptyEventForm, startAt: '2026-12-05T12:00' }, '');
+    expect(next).toEqual(emptyEventForm);
   });
 });
