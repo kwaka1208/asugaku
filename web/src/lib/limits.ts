@@ -18,6 +18,8 @@ export const LIMITS = {
   eventOnlineAccess: 1000,
   /** 定員の上限（下限は 1。定員なしは null） */
   eventCapacity: 10000,
+  /** 申込者に印を付ける欄の名前（例：集金、同意書） */
+  eventCheckLabel: 20,
   mailSubject: 200,
   mailBody: 10000,
   /** 1 通のメールの宛先の上限（Gmail の 1 日の送信上限が約 500 通のため） */

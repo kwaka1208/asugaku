@@ -22,6 +22,8 @@ export interface EventFormValues {
   published: boolean;
   /** 中止にする（編集のときだけ選べる） */
   cancelled: boolean;
+  /** 申込者に印を付ける欄の名前。空なら「集金」 */
+  checkLabel: string;
 }
 
 export const emptyEventForm: EventFormValues = {
@@ -37,6 +39,7 @@ export const emptyEventForm: EventFormValues = {
   capacity: '',
   published: false,
   cancelled: false,
+  checkLabel: '',
 };
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -78,6 +81,7 @@ export function eventToForm(event: EventDoc, onlineAccess = ''): EventFormValues
     capacity: event.capacity === null ? '' : String(event.capacity),
     published: event.published,
     cancelled: event.cancelled,
+    checkLabel: event.checkLabel ?? '',
   };
 }
 
@@ -96,6 +100,7 @@ export function formToInput(values: EventFormValues, registrationCount = 0): Eve
   const venue = online ? ONLINE_VENUE : values.venue.trim();
   const address = online ? '' : values.address.trim();
   const onlineAccess = online ? values.onlineAccess.trim() : '';
+  const checkLabel = values.checkLabel.trim();
 
   if (!title) errors.push('タイトルを入力してください。');
   if (!venue) errors.push('会場を入力してください。');
@@ -105,6 +110,9 @@ export function formToInput(values: EventFormValues, registrationCount = 0): Eve
   if (address.length > LIMITS.eventAddress) errors.push(`住所は ${LIMITS.eventAddress} 文字以内にしてください。`);
   if (onlineAccess.length > LIMITS.eventOnlineAccess) {
     errors.push(`接続先は ${LIMITS.eventOnlineAccess} 文字以内にしてください。`);
+  }
+  if (checkLabel.length > LIMITS.eventCheckLabel) {
+    errors.push(`印を付ける欄の名前は ${LIMITS.eventCheckLabel} 文字以内にしてください。`);
   }
 
   const startAt = fromLocalInput(values.startAt);
@@ -143,6 +151,7 @@ export function formToInput(values: EventFormValues, registrationCount = 0): Eve
       capacity,
       published: values.published,
       cancelled: values.cancelled,
+      checkLabel,
     },
   };
 }

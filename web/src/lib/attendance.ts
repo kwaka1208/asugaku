@@ -23,7 +23,7 @@ export async function setAttendance(db: Firestore, eventId: string, uid: string,
   });
 }
 
-/** 参加費の集金を記録する（管理者）。false なら記録を消す（まだ集めていない） */
+/** イベントで決めた欄（既定は集金）の印を付ける（管理者）。false なら印を消す（まだ） */
 export async function setPaid(db: Firestore, eventId: string, uid: string, paid: boolean): Promise<void> {
   await updateDoc(doc(db, 'events', eventId, 'registrations', uid), { paid: paid ? true : deleteField() });
 }

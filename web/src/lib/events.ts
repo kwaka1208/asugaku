@@ -35,6 +35,11 @@ export interface EventDoc {
   published: boolean;
   /** 中止にしたか。中止のイベントには申し込めない（申込の記録は残す）。古いイベントにはないので false とみなす */
   cancelled: boolean;
+  /**
+   * 申込者の一覧で、人ごとに印を付ける欄の名前（例：集金、同意書、資料の受け取り）。
+   * 空か、ない古いイベントは「集金」。印そのものは申込の paid に入る（checkLabelOf で表示の名前にする）
+   */
+  checkLabel?: string;
   /** 申込数。申込とキャンセルで ±1 する */
   registrationCount: number;
   /** キャンセル待ちの人数。登録・取り消し・繰り上げで ±1 する。ない古いイベントは 0 人 */
@@ -58,6 +63,16 @@ export interface EventInput {
   capacity: number | null;
   published: boolean;
   cancelled: boolean;
+  /** 申込者に印を付ける欄の名前。空なら「集金」 */
+  checkLabel?: string;
+}
+
+/** 印を付ける欄の名前を決めていないときの名前（この機能の前は、参加費の集金だけに使っていたため） */
+export const DEFAULT_CHECK_LABEL = '集金';
+
+/** イベントの、印を付ける欄の名前。決めていなければ「集金」 */
+export function checkLabelOf(event: Pick<EventDoc, 'checkLabel'>): string {
+  return event.checkLabel?.trim() || DEFAULT_CHECK_LABEL;
 }
 
 /** オンラインのイベントの会場の表示。ルール（firebase/firestore.rules）と合わせる */
@@ -100,6 +115,7 @@ function fieldsOf(input: EventInput) {
     capacity: input.capacity,
     published: input.published,
     cancelled: input.cancelled,
+    checkLabel: input.checkLabel ?? '',
   };
 }
 

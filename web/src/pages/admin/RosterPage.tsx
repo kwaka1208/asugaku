@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router';
 import { Loading, LoadError } from '@/components/Status';
 import { downloadText } from '@/lib/download';
-import { getEvent } from '@/lib/events';
+import { checkLabelOf, getEvent } from '@/lib/events';
 import { db } from '@/lib/firebase';
 import { formatEventDate } from '@/lib/format';
 import { listRegistrations } from '@/lib/registrations';
@@ -34,6 +34,7 @@ export function RosterPage() {
     );
   }
   const e = event.data;
+  const checkLabel = checkLabelOf(e);
 
   return (
     <main className="main roster-page">
@@ -52,13 +53,13 @@ export function RosterPage() {
           type="button"
           className="button-secondary"
           disabled={regs.data.length === 0}
-          onClick={() => downloadText(rosterCsv(regs.data), rosterFileName(id), 'text/csv;charset=utf-8')}
+          onClick={() => downloadText(rosterCsv(regs.data, checkLabel), rosterFileName(id), 'text/csv;charset=utf-8')}
         >
           CSV で保存する
         </button>
       </div>
       <p className="help no-print">
-        名簿には、本名・ニックネーム・コメントと、受付と集金で印を付ける欄が出ます（メールアドレスは CSV だけに入ります）。
+        名簿には、本名・ニックネーム・コメントと、受付と「{checkLabel}」で印を付ける欄が出ます（メールアドレスは CSV だけに入ります）。
         個人情報が入っているので、使い終わったら処分してください。
       </p>
       {regs.data.length === 0 ? (
@@ -72,7 +73,7 @@ export function RosterPage() {
               <th scope="col">ニックネーム</th>
               <th scope="col">コメント</th>
               <th scope="col">受付</th>
-              <th scope="col">集金</th>
+              <th scope="col">{checkLabel}</th>
             </tr>
           </thead>
           <tbody>
@@ -85,7 +86,7 @@ export function RosterPage() {
                 <td className="roster-check" aria-label="受付の欄">
                   {r.attended === true ? '出席' : r.attended === false ? '欠席' : ''}
                 </td>
-                <td className="roster-check" aria-label="集金の欄">
+                <td className="roster-check" aria-label={`${checkLabel}の欄`}>
                   {r.paid ? '済み' : ''}
                 </td>
               </tr>
