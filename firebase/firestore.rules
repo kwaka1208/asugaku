@@ -652,13 +652,21 @@ service cloud.firestore {
           && request.resource.data.createdAt == request.time;
 
         // 申込があるのに参加者の一覧にない（この機能より前の申込）ときに、本人か管理者の画面が足す。
-        // ニックネームと申込日時は申込と同じ。コメントは写さない（そのころは「管理者だけが読める」と案内していたため）
+        // ニックネーム、コメント、申込日時は申込と同じ
         allow create: if (isAdmin() || (signedIn() && request.auth.uid == uid))
           && exists(registrationPath(eventId, uid))
-          && exactKeys(request.resource.data, ['uid', 'nickname', 'createdAt'])
+          && request.resource.data.keys().hasOnly(['uid', 'nickname', 'comment', 'createdAt'])
+          && request.resource.data.keys().hasAll(['uid', 'nickname', 'createdAt'])
           && request.resource.data.uid == uid
           && request.resource.data.nickname == get(registrationPath(eventId, uid)).data.nickname
+          && request.resource.data.get('comment', null) == get(registrationPath(eventId, uid)).data.get('comment', null)
           && request.resource.data.createdAt == get(registrationPath(eventId, uid)).data.createdAt;
+
+        // コメントが申込と違う（コメントを写さずに足した分）ときに、本人か管理者の画面が申込にそろえる
+        allow update: if (isAdmin() || (signedIn() && request.auth.uid == uid))
+          && exists(registrationPath(eventId, uid))
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['comment'])
+          && request.resource.data.get('comment', null) == get(registrationPath(eventId, uid)).data.get('comment', null);
 
         // 本人がキャンセルするときに、同じ書き込みで消す
         allow delete: if signedIn()

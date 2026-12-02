@@ -4,6 +4,7 @@
 import {
   collection,
   collectionGroup,
+  deleteField,
   doc,
   getDoc,
   getDocs,
@@ -58,24 +59,35 @@ export interface Attendee {
 }
 
 /**
- * 申込があるのに参加者の一覧にない人（この機能より前の申込）を足す。本人の分は本人が、全員の分は管理者が足せる。
- * ニックネームと申込日時は申込のまま写し、コメントは写さない。足した人数を返す
+ * 参加者の一覧を申込にそろえる。本人の分は本人が、全員の分は管理者がそろえられる。
+ * - 申込があるのに一覧にない人（この機能より前の申込）を、ニックネーム・コメント・申込日時を写して足す
+ * - 一覧にあるのにコメントが申込と違う人（コメントを写さずに足した分）のコメントを、申込にそろえる
+ * 直した人数を返す
  */
 export async function addMissingAttendees(
   db: Firestore,
   eventId: string,
-  registrations: Pick<Registration, 'uid' | 'nickname' | 'createdAt'>[],
-  attendeeUids: Set<string>,
+  registrations: Pick<Registration, 'uid' | 'nickname' | 'createdAt' | 'comment'>[],
+  attendees: Map<string, Pick<Attendee, 'comment'>>,
 ): Promise<number> {
-  const missing = registrations.filter((r) => !attendeeUids.has(r.uid) && r.createdAt);
-  for (let i = 0; i < missing.length; i += 100) {
-    const batch = writeBatch(db);
-    for (const r of missing.slice(i, i + 100)) {
-      batch.set(attendeeRef(db, eventId, r.uid), { uid: r.uid, nickname: r.nickname, createdAt: r.createdAt });
+  const writes: ((b: ReturnType<typeof writeBatch>) => void)[] = [];
+  for (const r of registrations) {
+    if (!r.createdAt) continue;
+    const ref = attendeeRef(db, eventId, r.uid);
+    const current = attendees.get(r.uid);
+    if (!current) {
+      const data = { uid: r.uid, nickname: r.nickname, createdAt: r.createdAt, ...(r.comment ? { comment: r.comment } : {}) };
+      writes.push((b) => b.set(ref, data));
+    } else if ((current.comment ?? '') !== (r.comment ?? '')) {
+      writes.push((b) => b.update(ref, { comment: r.comment ? r.comment : deleteField() }));
     }
+  }
+  for (let i = 0; i < writes.length; i += 100) {
+    const batch = writeBatch(db);
+    for (const w of writes.slice(i, i + 100)) w(batch);
     await batch.commit();
   }
-  return missing.length;
+  return writes.length;
 }
 
 /** イベントの参加者を、申し込んだ順に返す（公開中のイベントはメンバー全員が読める） */
