@@ -21,6 +21,7 @@ const page = <K extends string>(load: () => Promise<Record<K, ComponentType>>, n
 const AdminEventsPage = page(() => import('@/pages/admin/AdminEventsPage'), 'AdminEventsPage');
 const AdminHelpPage = page(() => import('@/pages/admin/AdminHelpPage'), 'AdminHelpPage');
 const HelpPage = page(() => import('@/pages/HelpPage'), 'HelpPage');
+const PrivacyPage = page(() => import('@/pages/PrivacyPage'), 'PrivacyPage');
 const DataPage = page(() => import('@/pages/admin/DataPage'), 'DataPage');
 const ApplicationsPage = page(() => import('@/pages/admin/ApplicationsPage'), 'ApplicationsPage');
 const AttendancePage = page(() => import('@/pages/admin/AttendancePage'), 'AttendancePage');
@@ -42,6 +43,8 @@ const MyPage = page(() => import('@/pages/MyPage'), 'MyPage');
 const SetupPage = page(() => import('@/pages/SetupPage'), 'SetupPage');
 const EventEditPage = page(() => import('@/pages/admin/EventEditPage'), 'EventEditPage');
 const EventNewPage = page(() => import('@/pages/admin/EventEditPage'), 'EventNewPage');
+const RosterPage = page(() => import('@/pages/admin/RosterPage'), 'RosterPage');
+const FormerMembersPage = page(() => import('@/pages/admin/FormerMembersPage'), 'FormerMembersPage');
 
 const queryClient = new QueryClient({
   // 権限のエラーは再試行しても変わらないので、再試行は 1 回だけにする
@@ -60,6 +63,7 @@ const router = createBrowserRouter(
         { path: '/setup', element: <SetupPage /> },
         { path: '/join', element: <JoinPage /> },
         { path: '/help', element: <HelpPage /> },
+        { path: '/privacy', element: <PrivacyPage /> },
         {
           element: <RequireMember />,
           children: [
@@ -86,9 +90,11 @@ const router = createBrowserRouter(
             { path: '/admin/events', element: <AdminEventsPage /> },
             { path: '/admin/events/new', element: <EventNewPage /> },
             { path: '/admin/events/:id', element: <EventEditPage /> },
+            { path: '/admin/events/:id/roster', element: <RosterPage /> },
             { path: '/admin/attendance', element: <AttendancePage /> },
             { path: '/admin/members', element: <MembersPage /> },
             { path: '/admin/members/:uid', element: <MemberDetailPage /> },
+            { path: '/admin/former-members', element: <FormerMembersPage /> },
             { path: '/admin/mails', element: <MailsPage /> },
             { path: '/admin/mails/new', element: <MailComposePage /> },
             { path: '/admin/inquiries', element: <InquiriesPage /> },

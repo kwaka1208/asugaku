@@ -17,6 +17,7 @@ import { EMULATOR_PROJECT_ID } from '../../web/src/consts';
 const app = initializeApp({ projectId: EMULATOR_PROJECT_ID }, 'notify-test');
 const db = getFirestore(app);
 const siteUrl = 'https://example.github.io/fireside';
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 async function clear() {
   await fetch(
@@ -330,6 +331,45 @@ describe('受付メールとリマインド', () => {
     expect(sent.map((s) => s.to.email)).toEqual(['a@example.org']);
   });
 
+  it('中止にしたイベントには、受付メールもリマインドも送らない', async () => {
+    await addEvent('cancelled', { cancelled: true });
+    await addRegistration('cancelled', 'a');
+    const { sent, send } = sender();
+    await run({ send, now: remindTime, reminderHour: 18 });
+    expect(sent).toEqual([]);
+  });
+
+  it('リマインドを送ったあとに開催日を後ろにずらしたら、新しい日の前日に送り直す', async () => {
+    await addEvent('ev1');
+    await addRegistration('ev1', 'a', { confirmedAt: nextTime() });
+    const first = sender();
+    await run({ send: first.send, now: remindTime, reminderHour: 18 });
+    expect(first.sent).toHaveLength(1);
+    expect((await data('events/ev1/registrations/a'))?.remindedFor.toMillis()).toBe(startAt.getTime());
+
+    // 1 週間後にずらす
+    const later = new Date(startAt.getTime() + 7 * DAY_MS);
+    await db.doc('events/ev1').update({
+      startAt: Timestamp.fromDate(later),
+      endAt: Timestamp.fromMillis(later.getTime() + 2 * 60 * 60 * 1000),
+      deadlineAt: Timestamp.fromDate(later),
+    });
+    const same = sender();
+    await run({ send: same.send, now: remindTime, reminderHour: 18 });
+    expect(same.sent).toEqual([]);
+    const again = sender();
+    await run({ send: again.send, now: new Date(remindTime.getTime() + 7 * DAY_MS), reminderHour: 18 });
+    expect(again.sent.map((s) => s.mail.subject)).toEqual(['【テストの会】明日開催：ev1 のイベント']);
+  });
+
+  it('開催日時を書いていない古いリマインドの記録は、送ったものとみなす', async () => {
+    await addEvent('ev1');
+    await addRegistration('ev1', 'a', { confirmedAt: nextTime(), remindedAt: nextTime() });
+    const { sent, send } = sender();
+    await run({ send, now: remindTime, reminderHour: 18 });
+    expect(sent).toEqual([]);
+  });
+
   it('送れなかった人は記録せず、次の回に送り直す', async () => {
     await addEvent('ev1');
     await addRegistration('ev1', 'a');
@@ -363,6 +403,46 @@ describe('受付メールとリマインド', () => {
       { kind: 'reminder', uid: 'a', eventId: 'ev1' },
     ]);
     expect((await data('events/ev1/registrations/a'))?.confirmedAt).toBeUndefined();
+  });
+
+  it('キャンセル待ちから繰り上げた申込には、繰り上がったことがわかる受付メールを送る', async () => {
+    await addEvent('ev1', { capacity: 1, registrationCount: 1 });
+    await addRegistration('ev1', 'a', { fromWaitlist: true });
+    const { sent, send } = sender();
+    await run({ send, now: before });
+    expect(sent).toHaveLength(1);
+    expect(sent[0].mail.subject).toBe('【テストの会】キャンセル待ちから参加が決まりました：ev1 のイベント');
+    expect(sent[0].mail.text).toContain('空きが出たので、参加が決まりました');
+  });
+
+  it('キャンセル待ちの人がいるイベントに空きが出たら、管理者に 1 度だけ知らせ、満員に戻ったらまた知らせられるようにする', async () => {
+    await addEvent('ev1', { capacity: 2, registrationCount: 1, waitlistCount: 2 });
+    await addEvent('ev2', { capacity: 2, registrationCount: 2, waitlistCount: 1 });
+    await addEvent('ev3', { capacity: 2, registrationCount: 1 });
+    const first = sender();
+    const result = await run({ send: first.send, now: before });
+    const notices = first.sent.filter((s) => s.mail.subject.includes('キャンセル待ち'));
+    expect(notices.map((s) => s.to.email)).toEqual(['owner@example.org', 'admin@example.org']);
+    expect(notices[0].mail.text).toContain('■ ev1 のイベント');
+    expect(notices[0].mail.text).toContain('空き 1 人・キャンセル待ち 2 人');
+    expect(notices[0].mail.text).not.toContain('ev2');
+    expect(notices[0].mail.text).not.toContain('ev3');
+    expect(result.sent.filter((d) => d.kind === 'waitlist')).toHaveLength(2);
+    expect(await data('events/ev1')).toMatchObject({ waitlistNoticed: true });
+
+    // 次の回は送らない
+    const second = sender();
+    await run({ send: second.send, now: before });
+    expect(second.sent.filter((s) => s.mail.subject.includes('キャンセル待ち'))).toHaveLength(0);
+
+    // 繰り上げて満員に戻ったら印を外し、また空いたら知らせる
+    await db.doc('events/ev1').update({ registrationCount: 2, waitlistCount: 1 });
+    await run({ send: sender().send, now: before });
+    expect((await data('events/ev1'))?.waitlistNoticed).toBeUndefined();
+    await db.doc('events/ev1').update({ registrationCount: 1 });
+    const third = sender();
+    await run({ send: third.send, now: before });
+    expect(third.sent.filter((s) => s.mail.subject.includes('キャンセル待ち'))).toHaveLength(2);
   });
 });
 
@@ -828,6 +908,15 @@ describe('掲示板の書き込みの通知', () => {
   });
 });
 
+describe('最後に動いた日時', () => {
+  it('動くたびに group/heartbeat に日時を書く。dryRun では書かない', async () => {
+    await run({ dryRun: true });
+    expect(await data('group/heartbeat')).toBeUndefined();
+    await run();
+    expect((await data('group/heartbeat'))?.ranAt).toBeInstanceOf(Timestamp);
+  });
+});
+
 describe('dryRun', () => {
   it('送信も書き込みもせず、送る予定だけを返す', async () => {
     await addApplication('bob');
@@ -844,5 +933,67 @@ describe('dryRun', () => {
     expect(result.notifiedApplications).toBe(1);
     expect((await data('applications/bob'))?.notifiedAt).toBeUndefined();
     expect((await data('members/alice'))?.welcomedAt).toBeUndefined();
+  });
+});
+
+describe('掲示板の週 1 回のまとめ', () => {
+  // 2026-12-07 は月曜日
+  const monday = new Date('2026-12-07T09:00:00+09:00');
+  const lastWeek = (days: number) => Timestamp.fromDate(new Date(new Date('2026-11-30T12:00:00+09:00').getTime() + days * DAY_MS));
+
+  async function addTopic(id: string, createdAt: Timestamp, replies: Timestamp[] = []) {
+    await db.doc(`topics/${id}`).set({
+      uid: 'admin',
+      nickname: 'admin さん',
+      title: `${id} の話題`,
+      body: '本文',
+      createdAt,
+      lastPostedAt: replies.at(-1) ?? createdAt,
+      lastReplyId: null,
+    });
+    for (const [i, at] of replies.entries()) {
+      await db.doc(`topics/${id}/replies/r${i}`).set({ uid: 'admin', nickname: 'admin さん', body: '返信', createdAt: at });
+    }
+  }
+
+  it('受け取る設定の人だけに、先週書き込みのあった話題を月曜日に 1 度だけ送る', async () => {
+    await addMember('alice', 'member', { welcomedAt: nextTime(), boardDigest: true });
+    await addMember('bob', 'member', { welcomedAt: nextTime() });
+    await addTopic('t1', lastWeek(1));
+    await addTopic('t2', Timestamp.fromDate(new Date('2026-11-01T00:00:00+09:00')), [lastWeek(2), lastWeek(3)]);
+    await addTopic('t3', Timestamp.fromDate(new Date('2026-11-01T00:00:00+09:00')));
+
+    const first = sender();
+    await run({ send: first.send, now: monday });
+    const digests = first.sent.filter((s) => s.mail.subject.includes('掲示板のまとめ'));
+    expect(digests.map((s) => s.to.email)).toEqual(['alice@example.org']);
+    expect(digests[0].mail.subject).toBe('【テストの会】掲示板のまとめ（2 件の話題）');
+    expect(digests[0].mail.text).toContain('■ t1 の話題（新しい話題）');
+    expect(digests[0].mail.text).toContain('■ t2 の話題（返信 2 件）');
+    expect(digests[0].mail.text).not.toContain('t3');
+    expect(await data('members/alice')).toMatchObject({ digestSentFor: '2026-12-07' });
+
+    const second = sender();
+    await run({ send: second.send, now: new Date(monday.getTime() + 60 * 60 * 1000) });
+    expect(second.sent.filter((s) => s.mail.subject.includes('掲示板のまとめ'))).toHaveLength(0);
+  });
+
+  it('月曜日の朝より前と、ほかの曜日には送らない。掲示板を使わないときも送らない', async () => {
+    await addMember('alice', 'member', { welcomedAt: nextTime(), boardDigest: true });
+    await addTopic('t1', lastWeek(1));
+    const { sent, send } = sender();
+    await run({ send, now: new Date('2026-12-07T07:00:00+09:00') });
+    await run({ send, now: new Date('2026-12-08T09:00:00+09:00') });
+    await db.doc('group/profile').update({ boardEnabled: false });
+    await run({ send, now: monday });
+    expect(sent.filter((s) => s.mail.subject.includes('掲示板のまとめ'))).toHaveLength(0);
+  });
+
+  it('書き込みのない週は送らない', async () => {
+    await addMember('alice', 'member', { welcomedAt: nextTime(), boardDigest: true });
+    const { sent, send } = sender();
+    await run({ send, now: monday });
+    expect(sent.filter((s) => s.mail.subject.includes('掲示板のまとめ'))).toHaveLength(0);
+    expect(await data('members/alice')).toMatchObject({ digestSentFor: '2026-12-07' });
   });
 });

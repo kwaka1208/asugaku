@@ -8,7 +8,15 @@ import { useAdminMember } from '@/components/RequireAdmin';
 import { LoadError, Loading } from '@/components/Status';
 import { TextField } from '@/components/TextField';
 import { db } from '@/lib/firebase';
-import { isBoardEnabled, updateAccentColor, updateBoardEnabled, updateGroup, type GroupProfile } from '@/lib/group';
+import {
+  isBoardEnabled,
+  updateAccentColor,
+  updateBoardEnabled,
+  updateGroup,
+  updatePrivacyPolicy,
+  type GroupProfile,
+} from '@/lib/group';
+import { privacyTemplate } from '@/lib/privacy';
 import { LIMITS } from '@/lib/limits';
 import { ACCENT_PRESETS, DEFAULT_ACCENT, MIN_CONTRAST, contrastWithBackground, isUsableAccent, normalizeHex } from '@/lib/theme';
 import { useSession } from '@/session/SessionProvider';
@@ -23,6 +31,7 @@ export function SettingsPage() {
     <main className="main">
       <h1>設定</h1>
       {me.role === 'owner' ? <SettingsForm group={group} /> : <GroupSummary group={group} />}
+      {me.role === 'owner' && <PrivacySettings group={group} />}
       <AccentSettings group={group} />
       <BoardSettings group={group} />
       {me.role === 'owner' && <DataLink />}
@@ -302,5 +311,76 @@ function SettingsForm({ group }: { group: GroupProfile }) {
           保存する
         </button>
       </form>
+  );
+}
+
+/**
+ * 個人情報の扱い（特権管理者だけ）。/privacy に出し、フッターと参加申し込みの画面からリンクする。
+ * 空のときは、ひな形を入れられる（【 】の中は書き換えてもらう）
+ */
+function PrivacySettings({ group }: { group: GroupProfile }) {
+  const { refresh } = useSession();
+  const [text, setText] = useState(group.privacyPolicy ?? '');
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ kind: 'done' | 'error'; text: string } | null>(null);
+  const placeholders = text.includes('【');
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setMessage(null);
+    try {
+      await updatePrivacyPolicy(db, text.trim());
+      await refresh();
+      setMessage({ kind: 'done', text: text.trim() ? '保存しました。' : '保存しました。個人情報の扱いは表示しません。' });
+    } catch {
+      setMessage({ kind: 'error', text: '保存できませんでした。通信状況を確認して、もう一度お試しください。' });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="card" aria-labelledby="settings-privacy" onSubmit={(e) => void handleSubmit(e)}>
+      <h2 id="settings-privacy" className="card-title">
+        個人情報の扱い
+      </h2>
+      <p>
+        メンバーから預かる情報を、何のために使い、だれが見られ、いつまで残すかを書いておきます。書くと、
+        <Link to="/privacy">個人情報の扱い</Link>
+        のページに出し、フッターと参加申し込みの画面からリンクします。参加を申し込む人は、読んで同意してから申し込みます。
+      </p>
+      {!text.trim() && (
+        <button type="button" className="button-secondary" onClick={() => setText(privacyTemplate(group.name))}>
+          ひな形を入れる
+        </button>
+      )}
+      <TextField
+        label="個人情報の扱い"
+        value={text}
+        onChange={setText}
+        maxLength={LIMITS.privacyPolicy}
+        multiline
+        markdown
+        rows={14}
+        help="Markdown で書けます。ひな形は fireside が集める情報と使うサービスに合わせてあります。【 】の中を、グループに合わせて書き換えてください。空にすると表示しません。"
+      />
+      {placeholders && (
+        <p className="error" role="status">
+          【 】の付いた書き換える箇所が残っています。
+        </p>
+      )}
+      <p className="help">
+        ひな形は、法律の専門家が確かめたものではありません。グループの事情（子どもの参加、写真の扱い、集金など）に合わせて直し、迷うときは専門家に相談してください。
+      </p>
+      {message && (
+        <p className={message.kind === 'done' ? 'notice' : 'error'} role={message.kind === 'done' ? 'status' : 'alert'}>
+          {message.text}
+        </p>
+      )}
+      <button type="submit" className="button-primary" disabled={busy}>
+        保存する
+      </button>
+    </form>
   );
 }

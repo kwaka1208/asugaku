@@ -23,6 +23,11 @@ export async function setAttendance(db: Firestore, eventId: string, uid: string,
   });
 }
 
+/** 参加費の集金を記録する（管理者）。false なら記録を消す（まだ集めていない） */
+export async function setPaid(db: Firestore, eventId: string, uid: string, paid: boolean): Promise<void> {
+  await updateDoc(doc(db, 'events', eventId, 'registrations', uid), { paid: paid ? true : deleteField() });
+}
+
 /** 集計に使う申込 1 件 */
 export interface AttendanceRecord {
   eventId: string;

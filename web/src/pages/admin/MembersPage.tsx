@@ -90,6 +90,10 @@ export function MembersPage() {
           </section>
         );
       })}
+      <p className="help">
+        退会した人や削除した人の記録（イベントへの申込、問い合わせ）は、
+        <Link to="/admin/former-members">退会した人の記録</Link> で消せます。
+      </p>
     </main>
   );
 }

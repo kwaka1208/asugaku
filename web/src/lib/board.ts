@@ -12,6 +12,7 @@ import {
   serverTimestamp,
   setDoc,
   writeBatch,
+  where,
   type Firestore,
   type Timestamp,
 } from 'firebase/firestore';
@@ -23,6 +24,8 @@ export const TOPIC_LIST_LIMIT = 100;
 export interface TopicInput {
   title: string;
   body: string;
+  /** イベントについての話題なら、そのイベントの ID */
+  eventId?: string;
 }
 
 export interface TopicDoc {
@@ -36,6 +39,8 @@ export interface TopicDoc {
   lastPostedAt: Timestamp | null;
   /** 最後の返信の ID。返信がまだなければ null */
   lastReplyId: string | null;
+  /** イベントについての話題なら、そのイベントの ID */
+  eventId?: string;
 }
 
 export interface ReplyDoc {
@@ -65,6 +70,7 @@ export async function createTopic(db: Firestore, me: Member, input: TopicInput):
     createdAt: serverTimestamp(),
     lastPostedAt: serverTimestamp(),
     lastReplyId: null,
+    ...(input.eventId ? { eventId: input.eventId } : {}),
   });
   return ref.id;
 }
@@ -73,6 +79,14 @@ export async function createTopic(db: Firestore, me: Member, input: TopicInput):
 export async function listTopics(db: Firestore): Promise<TopicDoc[]> {
   const snap = await getDocs(query(collection(db, 'topics'), orderBy('lastPostedAt', 'desc'), limit(TOPIC_LIST_LIMIT)));
   return snap.docs.map((d) => ({ ...(d.data() as Omit<TopicDoc, 'id'>), id: d.id }));
+}
+
+/** イベントについての話題を、最後の投稿が新しい順に返す */
+export async function listEventTopics(db: Firestore, eventId: string): Promise<TopicDoc[]> {
+  const snap = await getDocs(query(collection(db, 'topics'), where('eventId', '==', eventId)));
+  return snap.docs
+    .map((d) => ({ ...(d.data() as Omit<TopicDoc, 'id'>), id: d.id }))
+    .sort((a, b) => (b.lastPostedAt?.toMillis() ?? 0) - (a.lastPostedAt?.toMillis() ?? 0));
 }
 
 /** 話題を 1 件返す。ないときは null */

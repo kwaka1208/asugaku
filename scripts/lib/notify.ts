@@ -1,26 +1,30 @@
 // 参加申し込みの通知（管理者宛て）、承認の通知（本人宛て）、イベントの受付メールとリマインド（本人宛て）、
 // イベントへの申込と掲示板の書き込みの通知（管理者宛て）、管理者が書いたメール（mails）、
 // メンバーからの問い合わせ（inquiries。管理者宛て）。毎時の Actions から実行する。
-// 送ったかどうかは applications の notifiedAt、members の welcomedAt、registrations の confirmedAt・remindedAt、
+// 送ったかどうかは applications の notifiedAt、members の welcomedAt、registrations の confirmedAt・remindedAt（と remindedFor）、
 // mails の deliveredUids、inquiries の notifiedAt、group/notify の日時（申込と掲示板の通知をどこまで送ったか）で判定する。
 // 送信に成功してから記録するので、失敗した分は次の回に送り直す。
 import { FieldValue, Timestamp, type DocumentReference, type Firestore } from 'firebase-admin/firestore';
 import {
   adminMail,
   applicationsMail,
+  boardDigestMail,
   boardMail,
   confirmationMail,
   inquiryMail,
   registrationsMail,
   reminderMail,
+  waitlistMail,
   welcomeMail,
   type ApplicantSummary,
+  type DigestTopic,
   type EventSummary,
   type Mail,
   type PostSummary,
   type RegistrationSummary,
+  type WaitlistSummary,
 } from './messages';
-import { isReminderDue } from './time';
+import { digestWindow, isReminderDue, wasReminded } from './time';
 
 export interface Recipient {
   name: string;
@@ -44,6 +48,9 @@ export interface NotifyOptions {
 
 export const DEFAULT_REMINDER_HOUR = 18;
 
+/** 掲示板の週 1 回のまとめを送り始める、月曜日の時刻（日本時間の時） */
+export const DIGEST_HOUR = 8;
+
 /** REMINDER_HOUR を読む。空なら既定の時刻 */
 export function parseReminderHour(value: string | undefined): number {
   if (value === undefined || value.trim() === '') return DEFAULT_REMINDER_HOUR;
@@ -62,6 +69,8 @@ export type DeliveryKind =
   | 'reminder'
   | 'registrations'
   | 'board'
+  | 'waitlist'
+  | 'digest'
   | 'mail'
   | 'inquiry';
 
@@ -114,6 +123,9 @@ export const SETTLE_MS = 60_000;
 
 /** 申込と掲示板の通知を、どこまで送ったか（Admin SDK だけが読み書きする。ルールではだれも読めない） */
 export const NOTIFY_STATE_PATH = 'group/notify';
+
+/** Notify が最後に動いた日時（管理者が読める。書くのは Admin SDK だけ） */
+export const HEARTBEAT_PATH = 'group/heartbeat';
 
 // gRPC の NOT_FOUND
 const NOT_FOUND = 5;
@@ -237,11 +249,16 @@ export async function runNotify(opts: NotifyOptions): Promise<NotifyResult> {
   const isNew = (t: Timestamp | null | undefined, since: Timestamp | undefined) =>
     since !== undefined && t != null && t.toMillis() > since.toMillis() && t.toMillis() <= cutoff.toMillis();
   const newRegistrations: (RegistrationSummary & { uid: string })[] = [];
+  // キャンセル待ちの人がいるのに空きが出たイベント。知らせたら waitlistNoticed を付け、満員に戻るかキャンセル待ちがいなくなったら外す
+  const openedWaitlists: { summary: WaitlistSummary & { uid: string }; ref: DocumentReference }[] = [];
 
-  // 受付メールとリマインド：開始前の公開中のイベントの申込者に送る。キャンセルした人は申込が消えているので送らない
+  // 受付メールとリマインド：開始前の公開中のイベントの申込者に送る。キャンセルした人は申込が消えているので送らない。
+  // 中止にしたイベントには送らない（中止は、管理者が画面で選べば、申込者宛てのメールで知らせる）。中止のイベントには申し込めないので、
+  // 新しい申込の通知の対象にもならない
+  // リマインドは、開催日を後ろにずらしたら、新しい日の前日に送り直す（wasReminded）
   const reminderHour = opts.reminderHour ?? DEFAULT_REMINDER_HOUR;
   const events = (await db.collection('events').where('published', '==', true).get()).docs
-    .filter((e) => e.get('startAt').toMillis() > now.getTime())
+    .filter((e) => e.get('startAt').toMillis() > now.getTime() && e.get('cancelled') !== true)
     .sort((a, b) => a.get('startAt').toMillis() - b.get('startAt').toMillis());
   for (const doc of events) {
     const event: EventSummary = {
@@ -259,10 +276,24 @@ export async function runNotify(opts: NotifyOptions): Promise<NotifyResult> {
       event.onlineAccess = online.get('access') ?? '';
     }
     result.events.set(doc.id, event);
+    const capacity: number | null = doc.get('capacity') ?? null;
+    const waiting: number = doc.get('waitlistCount') ?? 0;
+    const seats = capacity === null ? 0 : capacity - (doc.get('registrationCount') as number);
+    if (waiting > 0 && seats > 0) {
+      if (doc.get('waitlistNoticed') !== true) {
+        openedWaitlists.push({
+          summary: { uid: '', eventId: doc.id, eventTitle: event.title, seats, waiting },
+          ref: doc.ref,
+        });
+      }
+    } else if (doc.get('waitlistNoticed') === true && !dryRun) {
+      await update(doc.ref, { waitlistNoticed: FieldValue.delete() });
+    }
     const remind = isReminderDue(event.startAt, reminderHour, now);
     const regs = await doc.ref.collection('registrations').orderBy('createdAt').get();
     for (const reg of regs.docs) {
-      if (isNew(reg.get('createdAt'), registrationsSince)) {
+      // キャンセル待ちから繰り上げた申込は、繰り上げた管理者が知っているので、通知に載せない
+      if (isNew(reg.get('createdAt'), registrationsSince) && reg.get('fromWaitlist') !== true) {
         newRegistrations.push({
           uid: reg.id,
           eventId: doc.id,
@@ -275,12 +306,17 @@ export async function runNotify(opts: NotifyOptions): Promise<NotifyResult> {
       const to = { name: reg.get('realName'), email: reg.get('email') };
       const delivery = { uid: reg.id, eventId: doc.id };
       if (reg.get('confirmedAt') == null) {
-        const mail = confirmationMail(groupName, siteUrl, event, reg.get('nickname'));
+        const mail = confirmationMail(groupName, siteUrl, event, reg.get('nickname'), reg.get('fromWaitlist') === true);
         if ((await deliver({ kind: 'confirmation', ...delivery }, to, mail)) && !dryRun) await record(reg.ref, 'confirmedAt');
       }
-      if (remind && reg.get('remindedAt') == null) {
+      const remindedAt: Timestamp | null = reg.get('remindedAt') ?? null;
+      const remindedFor: Timestamp | null = reg.get('remindedFor') ?? null;
+      if (remind && !wasReminded(remindedAt?.toDate() ?? null, remindedFor?.toDate() ?? null, event.startAt)) {
         const mail = reminderMail(groupName, siteUrl, event, reg.get('nickname'));
-        if ((await deliver({ kind: 'reminder', ...delivery }, to, mail)) && !dryRun) await record(reg.ref, 'remindedAt');
+        if ((await deliver({ kind: 'reminder', ...delivery }, to, mail)) && !dryRun) {
+          // どの開催日時に向けて送ったかも残す（日時を変えたら送り直すため）
+          await update(reg.ref, { remindedAt: FieldValue.serverTimestamp(), remindedFor: Timestamp.fromDate(event.startAt) });
+        }
       }
     }
   }
@@ -298,6 +334,18 @@ export async function runNotify(opts: NotifyOptions): Promise<NotifyResult> {
   }
   if (!dryRun && (registrationsSince === undefined || result.notifiedRegistrations > 0 || newRegistrations.length === 0)) {
     await stateRef.set({ registrationsCheckedAt: cutoff }, { merge: true });
+  }
+
+  // 空きが出たキャンセル待ちの通知：管理者全員に 1 通（届いたら、そのイベントは満員に戻るまで知らせない）
+  if (
+    (await notifyAdmins(
+      'waitlist',
+      openedWaitlists.map((o) => o.summary),
+      (items) => waitlistMail(groupName, siteUrl, items),
+    )) &&
+    !dryRun
+  ) {
+    for (const o of openedWaitlists) await update(o.ref, { waitlistNoticed: true });
   }
 
   // 掲示板の通知：前の回より後の、新しい話題と返信をまとめて、管理者 1 人につき 1 通送る（自分の書き込みは載せない）
@@ -321,6 +369,32 @@ export async function runNotify(opts: NotifyOptions): Promise<NotifyResult> {
   }
   if (!dryRun && (boardSince === undefined || result.notifiedPosts > 0 || newPosts.length === 0)) {
     await stateRef.set({ boardCheckedAt: cutoff }, { merge: true });
+  }
+
+  // 掲示板の週 1 回のまとめ：受け取る設定（boardDigest）にした人に、月曜日の朝、先週書き込みのあった話題を送る。
+  // 送った週は members の digestSentFor に覚える（届かなかった人には、次の回に送り直す）。掲示板を使わないときは送らない
+  const digest = digestWindow(now, DIGEST_HOUR);
+  const readers = members.filter((m) => m.get('boardDigest') === true && m.get('digestSentFor') !== digest?.week);
+  if (digest && readers.length > 0 && group.get('boardEnabled') !== false) {
+    const from = Timestamp.fromDate(digest.from);
+    const to = Timestamp.fromDate(digest.to);
+    const topics: DigestTopic[] = [];
+    const active = await db.collection('topics').where('lastPostedAt', '>=', from).orderBy('lastPostedAt', 'desc').get();
+    for (const topic of active.docs) {
+      const created: Timestamp | null = topic.get('createdAt') ?? null;
+      const isNew = created != null && created.toMillis() >= from.toMillis() && created.toMillis() < to.toMillis();
+      const replies = await topic.ref.collection('replies').where('createdAt', '>=', from).where('createdAt', '<', to).get();
+      if (isNew || replies.size > 0) topics.push({ topicId: topic.id, title: topic.get('title'), isNew, replies: replies.size });
+    }
+    for (const member of readers) {
+      if (topics.length > 0) {
+        const recipient = { name: member.get('realName'), email: member.get('email') };
+        const mail = boardDigestMail(groupName, siteUrl, member.get('nickname'), topics);
+        if (!(await deliver({ kind: 'digest', uid: member.id }, recipient, mail))) continue;
+      }
+      // 書き込みのない週は送らずに、送ったことにする
+      if (!dryRun) await update(member.ref, { digestSentFor: digest.week });
+    }
   }
 
   // 管理者のメール：送信待ちのものを、書いた順に宛先へ 1 人ずつ送る（ほかの人のアドレスが見えないように）。
@@ -391,6 +465,9 @@ export async function runNotify(opts: NotifyOptions): Promise<NotifyResult> {
       if (!dryRun) await record(doc.ref, 'notifiedAt');
     }
   }
+
+  // 最後に動いた日時を残す。管理者の画面が、定期実行が止まっていないか（GitHub の 60 日ルールなど）を見て知らせる
+  if (!dryRun) await db.doc(HEARTBEAT_PATH).set({ ranAt: FieldValue.serverTimestamp() });
 
   return result;
 }

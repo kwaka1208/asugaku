@@ -57,6 +57,7 @@ async function readAll(db: Firestore, options: { relinks: boolean }): Promise<Da
         if (online.exists()) add(online.ref.path, online.data());
         for (const r of (await getDocs(collection(db, 'events', d.id, 'registrations'))).docs) add(r.ref.path, r.data());
         for (const r of (await getDocs(collection(db, 'events', d.id, 'attendees'))).docs) add(r.ref.path, r.data());
+        for (const r of (await getDocs(collection(db, 'events', d.id, 'waitlist'))).docs) add(r.ref.path, r.data());
       }
       if (name === 'topics') {
         for (const r of (await getDocs(collection(db, 'topics', d.id, 'replies'))).docs) add(r.ref.path, r.data());

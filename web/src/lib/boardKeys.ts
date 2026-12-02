@@ -4,4 +4,5 @@ export const boardKeys = {
   topics: ['board', 'topics'] as const,
   topic: (id: string) => ['board', 'topic', id] as const,
   replies: (id: string) => ['board', 'topic', id, 'replies'] as const,
+  eventTopics: (eventId: string) => ['board', 'event', eventId] as const,
 };

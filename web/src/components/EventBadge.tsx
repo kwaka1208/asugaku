@@ -8,6 +8,7 @@ const labels: Record<RegistrationStatus, { text: string; className: string }> = 
   closed: { text: '締切', className: 'badge badge-draft' },
   ended: { text: '終了', className: 'badge badge-draft' },
   draft: { text: '下書き', className: 'badge badge-draft' },
+  cancelled: { text: '中止', className: 'badge badge-cancelled' },
 };
 
 export function EventBadge({ status }: { status: RegistrationStatus }) {

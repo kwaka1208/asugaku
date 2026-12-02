@@ -14,6 +14,8 @@ export interface GroupProfile {
   accentColor?: string;
   /** ログインする前の人にだけ、トップページのグループの説明の下に出すメッセージ。書いていなければ undefined か空 */
   guestMessage?: string;
+  /** 個人情報の扱い（Markdown）。/privacy に出す。書いていなければ undefined か空 */
+  privacyPolicy?: string;
   /** 掲示板を使うか。この項目がない古いグループは、使うものとする（isBoardEnabled） */
   boardEnabled?: boolean;
 }
@@ -70,6 +72,11 @@ export async function createGroup(
 /** グループの情報を変える（特権管理者だけ）。guestMessage を渡したときは、ログイン前に出すメッセージも変える */
 export async function updateGroup(db: Firestore, group: GroupInput & { guestMessage?: string }): Promise<void> {
   await updateDoc(groupRef(db), { ...group });
+}
+
+/** 個人情報の扱いを変える（特権管理者だけ）。空にすると出さない */
+export async function updatePrivacyPolicy(db: Firestore, text: string): Promise<void> {
+  await updateDoc(groupRef(db), { privacyPolicy: text });
 }
 
 /** 掲示板を使うかどうかを切り替える（管理者）。使わないあいだも、書き込みは消さずに残す */

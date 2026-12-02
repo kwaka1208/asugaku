@@ -28,6 +28,8 @@ export function Layout() {
   const { state, logout } = useSession();
   const session = state.status === 'ready' ? state.session : null;
   const groupName = session && session.kind !== 'no-group' ? session.group.name : null;
+  // 個人情報の扱いを書いてあれば、フッターにリンクを出す（ログインしていない人にも）
+  const hasPrivacyPolicy = !!(session && session.kind !== 'no-group' && session.group.privacyPolicy?.trim());
   const nickname = session?.kind === 'member' ? session.member.nickname : null;
   const isMember = session?.kind === 'member';
   const isAdmin = isMember && isAdminRole(session.member.role);
@@ -182,6 +184,7 @@ export function Layout() {
           {/* ヘルプは、ログインする前（参加を申し込む前）の人にも見せる */}
           <div className="footer-links">
             <Link to="/help">ヘルプ</Link>
+            {hasPrivacyPolicy && <Link to="/privacy">個人情報の扱い</Link>}
             {isAdmin && <Link to="/admin/help">管理者向けのヘルプ</Link>}
           </div>
           <div className="powered">

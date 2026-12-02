@@ -30,6 +30,10 @@ export interface Registration {
   comment?: string;
   /** 出欠（管理者が付ける）。出席は true、欠席は false。まだ付けていなければない */
   attended?: boolean;
+  /** 参加費を集めたら true（管理者が付ける）。まだなら、ない */
+  paid?: boolean;
+  /** キャンセル待ちから繰り上げた申込は true */
+  fromWaitlist?: boolean;
 }
 
 /** 自分の申込（マイページ用）。どのイベントへの申込かを eventId で持つ */
@@ -159,15 +163,19 @@ export type RegistrationStatus =
   | 'full'
   | 'closed'
   | 'ended'
-  | 'draft';
+  | 'draft'
+  /** 中止になった（申し込んだ人にも、そうでない人にも） */
+  | 'cancelled';
 
 /** 画面に出す申込の状態。ルールと同じ条件で判断する（決めるのはルール） */
 export function registrationStatus(event: EventDoc, registered: boolean, now: Date): RegistrationStatus {
   const t = now.getTime();
+  if (event.cancelled) return 'cancelled';
   if (registered) return t < event.startAt.toMillis() ? 'registered' : 'registered-started';
   if (!event.published) return 'draft';
   if (t >= event.endAt.toMillis()) return 'ended';
   if (t >= event.deadlineAt.toMillis()) return 'closed';
-  if (event.capacity !== null && event.registrationCount >= event.capacity) return 'full';
+  // キャンセル待ちの人がいるあいだは、空きが出ても満員のまま（管理者が待っている人から繰り上げる）
+  if (event.capacity !== null && (event.registrationCount >= event.capacity || (event.waitlistCount ?? 0) > 0)) return 'full';
   return 'open';
 }

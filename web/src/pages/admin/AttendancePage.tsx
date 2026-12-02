@@ -13,6 +13,7 @@ import {
   membersCsv,
   summarize,
 } from '@/lib/attendance';
+import { downloadText } from '@/lib/download';
 import { listAllEvents } from '@/lib/events';
 import { db } from '@/lib/firebase';
 import { formatEventDate } from '@/lib/format';
@@ -37,14 +38,7 @@ function sinceOf(period: Period, now: Date): Date | null {
   return d;
 }
 
-function download(text: string, name: string) {
-  const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
+const download = (text: string, name: string) => downloadText(text, name, 'text/csv;charset=utf-8');
 
 export function AttendancePage() {
   const events = useQuery({ queryKey: adminEventsKey, queryFn: () => listAllEvents(db) });

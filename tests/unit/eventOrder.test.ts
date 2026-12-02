@@ -16,6 +16,7 @@ const ev = (id: string, start: string, end: string): EventDoc => ({
   online: false,
   capacity: null,
   published: true,
+  cancelled: false,
   registrationCount: 0,
   createdAt: null,
   updatedAt: null,
