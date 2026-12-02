@@ -1,5 +1,5 @@
-// 参加申し込みの通知（管理者宛て）、承認の通知（本人宛て）、イベントの受付メールとリマインド、管理者が書いたメール、
-// メンバーからの問い合わせ（管理者宛て）。
+// 参加申し込みの通知（管理者宛て）、承認の通知（本人宛て）、イベントの受付メールとリマインド、
+// イベントへの申込と掲示板の書き込みの通知（管理者宛て）、管理者が書いたメール、メンバーからの問い合わせ（管理者宛て）。
 // 毎時の Actions から実行する。
 //
 //   npm run notify                 # 送信して記録する（SMTP_USER / SMTP_PASSWORD が必要）
@@ -11,7 +11,7 @@
 // 送信に失敗したメールがあれば終了コード 1 で終わる（Actions の失敗通知で気づけるように）。
 // 公開リポジトリでは Actions のログも公開されるため、名前やメールアドレスはログに出さない。
 import { connectFirestore } from './lib/firestore';
-import { applicationsMail, confirmationMail, reminderMail, welcomeMail } from './lib/messages';
+import { applicationsMail, confirmationMail, registrationsMail, reminderMail, welcomeMail } from './lib/messages';
 import { parseReminderHour, runNotify, type DeliveryKind, type NotifyResult } from './lib/notify';
 import { createSender, smtpSettings } from './lib/smtp';
 
@@ -20,6 +20,8 @@ const KIND_LABEL: Record<DeliveryKind, string> = {
   welcome: '承認の通知',
   confirmation: '受付メール',
   reminder: 'リマインド',
+  registrations: '申込の通知',
+  board: '掲示板の通知',
   mail: '管理者のメール',
   inquiry: '問い合わせの通知',
 };
@@ -69,6 +71,12 @@ function report(result: NotifyResult, dryRun: boolean) {
   if (result.notifiedInquiries > 0) {
     console.log(`- 問い合わせ ${result.notifiedInquiries} 件を通知済みに${dryRun ? 'する予定です' : 'しました'}。`);
   }
+  if (result.notifiedRegistrations > 0) {
+    console.log(`- イベントへの申込 ${result.notifiedRegistrations} 件を管理者に${dryRun ? '知らせる予定です' : '知らせました'}。`);
+  }
+  if (result.notifiedPosts > 0) {
+    console.log(`- 掲示板の書き込み ${result.notifiedPosts} 件を管理者に${dryRun ? '知らせる予定です' : '知らせました'}。`);
+  }
   if (result.completedMails > 0) console.log(`- 管理者のメール ${result.completedMails} 件を送信済みにしました。`);
   if (result.failedMails > 0) {
     console.log(`- 管理者のメール ${result.failedMails} 件は、届かない宛先が残ったため、一部失敗として送り直しをやめました。`);
@@ -90,7 +98,7 @@ function report(result: NotifyResult, dryRun: boolean) {
 
 /**
  * 送る予定の種類ごとに、文面の見本を 1 通ずつ出す（名前は伏せる）。
- * 管理者のメールと問い合わせは、本文を公開のログに出さないよう、見本を出さない
+ * 管理者のメール、問い合わせ、掲示板の通知は、本文を公開のログに出さないよう、見本を出さない
  */
 function printSamples(result: NotifyResult, groupName: string, siteUrl: string) {
   const kinds = new Set(result.sent.map((d) => d.kind));
@@ -102,6 +110,15 @@ function printSamples(result: NotifyResult, groupName: string, siteUrl: string) 
       reason: '（申し込みの理由）',
     }));
     samples.push({ kind: 'applications' as const, mail: applicationsMail(groupName, siteUrl, applicants) });
+  }
+  if (kinds.has('registrations')) {
+    const regs = Array.from({ length: result.notifiedRegistrations }, () => ({
+      eventId: 'event',
+      eventTitle: '（イベントの名前）',
+      realName: '〇〇 〇〇',
+      nickname: '〇〇',
+    }));
+    samples.push({ kind: 'registrations' as const, mail: registrationsMail(groupName, siteUrl, regs) });
   }
   if (kinds.has('welcome')) samples.push({ kind: 'welcome' as const, mail: welcomeMail(groupName, siteUrl, '〇〇') });
   // 受付メールとリマインドは、送る予定の最初のイベントで見本を作る（イベントの内容は公開の情報なので出してよい）。

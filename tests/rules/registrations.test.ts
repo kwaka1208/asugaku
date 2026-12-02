@@ -23,6 +23,7 @@ import {
   type Firestore,
 } from 'firebase/firestore';
 import { getEvent } from '../../web/src/lib/events';
+import { listNewRegistrations } from '../../web/src/lib/notices';
 import type { Member, Role } from '../../web/src/lib/membership';
 import {
   cancelRegistration,
@@ -339,6 +340,12 @@ describe('読み取り', () => {
   it('collectionGroup で、自分の申込をすべて読める（マイページ用）', async () => {
     const regs = await assertSucceeds(listMyRegistrations(userDb('alice'), 'alice'));
     expect(regs.map((r) => r.eventId).sort()).toEqual(['ev1', 'ev2']);
+  });
+
+  it('管理者は collectionGroup で、新しい申込を読める（メニューのバッジ用）', async () => {
+    const regs = await assertSucceeds(listNewRegistrations(userDb('admin'), 0));
+    expect(regs.map((r) => `${r.eventId}/${r.uid}`).sort()).toEqual(['ev1/alice', 'ev1/bob', 'ev2/alice']);
+    await assertFails(listNewRegistrations(userDb('alice'), 0));
   });
 
   it('collectionGroup で、ほかの人の申込や、絞り込まない検索は読めない', async () => {

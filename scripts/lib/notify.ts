@@ -1,19 +1,24 @@
 // 参加申し込みの通知（管理者宛て）、承認の通知（本人宛て）、イベントの受付メールとリマインド（本人宛て）、
-// 管理者が書いたメール（mails）、メンバーからの問い合わせ（inquiries。管理者宛て）。毎時の Actions から実行する。
+// イベントへの申込と掲示板の書き込みの通知（管理者宛て）、管理者が書いたメール（mails）、
+// メンバーからの問い合わせ（inquiries。管理者宛て）。毎時の Actions から実行する。
 // 送ったかどうかは applications の notifiedAt、members の welcomedAt、registrations の confirmedAt・remindedAt、
-// mails の deliveredUids、inquiries の notifiedAt だけで判定する。
+// mails の deliveredUids、inquiries の notifiedAt、group/notify の日時（申込と掲示板の通知をどこまで送ったか）で判定する。
 // 送信に成功してから記録するので、失敗した分は次の回に送り直す。
-import { FieldValue, type DocumentReference, type Firestore } from 'firebase-admin/firestore';
+import { FieldValue, Timestamp, type DocumentReference, type Firestore } from 'firebase-admin/firestore';
 import {
   adminMail,
   applicationsMail,
+  boardMail,
   confirmationMail,
   inquiryMail,
+  registrationsMail,
   reminderMail,
   welcomeMail,
   type ApplicantSummary,
   type EventSummary,
   type Mail,
+  type PostSummary,
+  type RegistrationSummary,
 } from './messages';
 import { isReminderDue } from './time';
 
@@ -50,7 +55,15 @@ export function parseReminderHour(value: string | undefined): number {
 }
 
 
-export type DeliveryKind = 'applications' | 'welcome' | 'confirmation' | 'reminder' | 'mail' | 'inquiry';
+export type DeliveryKind =
+  | 'applications'
+  | 'welcome'
+  | 'confirmation'
+  | 'reminder'
+  | 'registrations'
+  | 'board'
+  | 'mail'
+  | 'inquiry';
 
 export interface Delivery {
   kind: DeliveryKind;
@@ -78,6 +91,10 @@ export interface NotifyResult {
   failedMails: number;
   /** 通知済みにした問い合わせの件数（dryRun では通知する予定の件数） */
   notifiedInquiries: number;
+  /** 管理者に知らせたイベントへの申込の件数（dryRun では知らせる予定の件数） */
+  notifiedRegistrations: number;
+  /** 管理者に知らせた掲示板の書き込みの件数（dryRun では知らせる予定の件数） */
+  notifiedPosts: number;
   /** 受付メールとリマインドの対象にしたイベント（dryRun の見本に使う） */
   events: Map<string, EventSummary>;
   warnings: string[];
@@ -88,6 +105,15 @@ export const MAX_CONSECUTIVE_FAILURES = 3;
 
 /** 管理者のメールで、届かない宛先が残ったまま、この回数送り直したら一部失敗として止める */
 export const MAX_MAIL_ATTEMPTS = 3;
+
+/**
+ * イベントへの申込と掲示板の書き込みの通知では、この時間より前に書かれたものだけを扱う（残りは次の回に回す）。
+ * 書き込みの日時はサーバーの時刻なので、読んでいる最中に書かれたものや、時計のずれで取りこぼさないように
+ */
+export const SETTLE_MS = 60_000;
+
+/** 申込と掲示板の通知を、どこまで送ったか（Admin SDK だけが読み書きする。ルールではだれも読めない） */
+export const NOTIFY_STATE_PATH = 'group/notify';
 
 // gRPC の NOT_FOUND
 const NOT_FOUND = 5;
@@ -102,6 +128,8 @@ export async function runNotify(opts: NotifyOptions): Promise<NotifyResult> {
     completedMails: 0,
     failedMails: 0,
     notifiedInquiries: 0,
+    notifiedRegistrations: 0,
+    notifiedPosts: 0,
     events: new Map(),
     warnings: [],
   };
@@ -144,6 +172,29 @@ export async function runNotify(opts: NotifyOptions): Promise<NotifyResult> {
   const members = (await db.collection('members').orderBy('joinedAt').get()).docs;
   const admins = members.filter((m) => ['owner', 'admin'].includes(m.get('role')));
 
+  /**
+   * 管理者宛てのまとめの通知を、管理者 1 人につき 1 通送る。本人が書いたもの（uid が同じもの）は、その人宛てには載せない。
+   * 1 人にでも届けば（載せるものがだれにもなければ、それも）true。申し込みの通知と同じく、
+   * 壊れた宛先が 1 つあるだけで、ほかの管理者に同じ通知が毎時届かないようにする
+   */
+  const notifyAdmins = async <T extends { uid: string }>(
+    kind: DeliveryKind,
+    items: T[],
+    compose: (items: T[]) => Mail,
+  ): Promise<boolean> => {
+    if (items.length === 0) return false;
+    let delivered = false;
+    let anyone = false;
+    for (const admin of admins) {
+      const mine = items.filter((i) => i.uid !== admin.id);
+      if (mine.length === 0) continue;
+      anyone = true;
+      const to = { name: admin.get('realName'), email: admin.get('email') };
+      if (await deliver({ kind, uid: admin.id }, to, compose(mine))) delivered = true;
+    }
+    return delivered || !anyone;
+  };
+
   // 申し込みの通知：その回の新しい申し込みをまとめて、管理者 1 人につき 1 通送る
   const pending = (await db.collection('applications').orderBy('createdAt').get()).docs.filter(
     (a) => a.get('notifiedAt') == null,
@@ -175,8 +226,19 @@ export async function runNotify(opts: NotifyOptions): Promise<NotifyResult> {
     if ((await deliver({ kind: 'welcome', uid: member.id }, to, mail)) && !dryRun) await record(member.ref, 'welcomedAt');
   }
 
-  // 受付メールとリマインド：開始前の公開中のイベントの申込者に送る。キャンセルした人は申込が消えているので送らない
+  // 申込と掲示板の通知は、前の回に送ったところ（group/notify）より後に書かれ、cutoff までに書かれたものを送る。
+  // 初めての回は、それまでの分を送らずに、今から数え始める（この機能を入れたときに、昔の分がまとめて届かないように）
   const now = opts.now ?? new Date();
+  const cutoff = Timestamp.fromMillis(now.getTime() - SETTLE_MS);
+  const stateRef = db.doc(NOTIFY_STATE_PATH);
+  const state = await stateRef.get();
+  const registrationsSince: Timestamp | undefined = state.get('registrationsCheckedAt') ?? undefined;
+  const boardSince: Timestamp | undefined = state.get('boardCheckedAt') ?? undefined;
+  const isNew = (t: Timestamp | null | undefined, since: Timestamp | undefined) =>
+    since !== undefined && t != null && t.toMillis() > since.toMillis() && t.toMillis() <= cutoff.toMillis();
+  const newRegistrations: (RegistrationSummary & { uid: string })[] = [];
+
+  // 受付メールとリマインド：開始前の公開中のイベントの申込者に送る。キャンセルした人は申込が消えているので送らない
   const reminderHour = opts.reminderHour ?? DEFAULT_REMINDER_HOUR;
   const events = (await db.collection('events').where('published', '==', true).get()).docs
     .filter((e) => e.get('startAt').toMillis() > now.getTime())
@@ -200,6 +262,15 @@ export async function runNotify(opts: NotifyOptions): Promise<NotifyResult> {
     const remind = isReminderDue(event.startAt, reminderHour, now);
     const regs = await doc.ref.collection('registrations').orderBy('createdAt').get();
     for (const reg of regs.docs) {
+      if (isNew(reg.get('createdAt'), registrationsSince)) {
+        newRegistrations.push({
+          uid: reg.id,
+          eventId: doc.id,
+          eventTitle: event.title,
+          realName: reg.get('realName'),
+          nickname: reg.get('nickname'),
+        });
+      }
       const to = { name: reg.get('realName'), email: reg.get('email') };
       const delivery = { uid: reg.id, eventId: doc.id };
       if (reg.get('confirmedAt') == null) {
@@ -211,6 +282,44 @@ export async function runNotify(opts: NotifyOptions): Promise<NotifyResult> {
         if ((await deliver({ kind: 'reminder', ...delivery }, to, mail)) && !dryRun) await record(reg.ref, 'remindedAt');
       }
     }
+  }
+
+  // イベントへの申込の通知：その回の新しい申込をまとめて、管理者 1 人につき 1 通送る（自分の申込は載せない）。
+  // 申込は、公開中で締切前（開始前）のイベントにしかできないので、上で読んだ開始前のイベントの分だけを見ればよい
+  if (
+    await notifyAdmins(
+      'registrations',
+      newRegistrations,
+      (items) => registrationsMail(groupName, siteUrl, items),
+    )
+  ) {
+    result.notifiedRegistrations = newRegistrations.length;
+  }
+  if (!dryRun && (registrationsSince === undefined || result.notifiedRegistrations > 0 || newRegistrations.length === 0)) {
+    await stateRef.set({ registrationsCheckedAt: cutoff }, { merge: true });
+  }
+
+  // 掲示板の通知：前の回より後の、新しい話題と返信をまとめて、管理者 1 人につき 1 通送る（自分の書き込みは載せない）
+  const newPosts: (PostSummary & { uid: string })[] = [];
+  if (boardSince !== undefined) {
+    const topics = await db.collection('topics').where('lastPostedAt', '>', boardSince).orderBy('lastPostedAt').get();
+    for (const topic of topics.docs) {
+      const base = { topicId: topic.id, topicTitle: topic.get('title') as string };
+      if (isNew(topic.get('createdAt'), boardSince)) {
+        newPosts.push({ ...base, kind: 'topic', uid: topic.get('uid'), nickname: topic.get('nickname'), body: topic.get('body') });
+      }
+      const replies = await topic.ref.collection('replies').where('createdAt', '>', boardSince).orderBy('createdAt').get();
+      for (const r of replies.docs) {
+        if (!isNew(r.get('createdAt'), boardSince)) continue;
+        newPosts.push({ ...base, kind: 'reply', uid: r.get('uid'), nickname: r.get('nickname'), body: r.get('body') });
+      }
+    }
+  }
+  if (await notifyAdmins('board', newPosts, (items) => boardMail(groupName, siteUrl, items))) {
+    result.notifiedPosts = newPosts.length;
+  }
+  if (!dryRun && (boardSince === undefined || result.notifiedPosts > 0 || newPosts.length === 0)) {
+    await stateRef.set({ boardCheckedAt: cutoff }, { merge: true });
   }
 
   // 管理者のメール：送信待ちのものを、書いた順に宛先へ 1 人ずつ送る（ほかの人のアドレスが見えないように）。

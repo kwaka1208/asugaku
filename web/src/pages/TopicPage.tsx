@@ -1,7 +1,7 @@
 // 掲示板の話題と返信（メンバー）。返信を書けるほか、自分の書き込みを消せる。
 // 管理者はどの書き込みも消せる。話題を立てた人は、話題ごと（返信も含めて）消せる
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { PostBody } from '@/components/PostBody';
 import { useMember } from '@/components/RequireMember';
@@ -14,6 +14,7 @@ import { db } from '@/lib/firebase';
 import { formatDateTime } from '@/lib/format';
 import { LIMITS } from '@/lib/limits';
 import type { Member } from '@/lib/membership';
+import { markTopicRead } from '@/lib/notices';
 
 export function TopicPage() {
   const { id = '' } = useParams();
@@ -43,6 +44,15 @@ export function TopicPage() {
 
 function Topic({ topic, replies }: { topic: TopicDoc; replies: ReplyDoc[] }) {
   const me = useMember();
+
+  // 開いた話題は、最後の書き込みまで読んだことにする（メニューの新着から外す。自分が返信したあとも同じ）
+  const lastPostedAt = Math.max(
+    topic.lastPostedAt?.toMillis() ?? 0,
+    ...replies.map((r) => r.createdAt?.toMillis() ?? 0),
+  );
+  useEffect(() => {
+    if (lastPostedAt > 0) markTopicRead(me.uid, topic.id, lastPostedAt);
+  }, [me.uid, topic.id, lastPostedAt]);
 
   return (
     <main className="main">

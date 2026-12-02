@@ -103,6 +103,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     queryClient.removeQueries({ queryKey: ['admin'] });
     queryClient.removeQueries({ queryKey: ['events'] });
     queryClient.removeQueries({ queryKey: ['board'] });
+    queryClient.removeQueries({ queryKey: ['notices'] });
     queryClient.removeQueries({ queryKey: ['directory'] });
   }, [queryClient]);
 
