@@ -57,6 +57,27 @@ export interface Attendee {
   createdAt: Timestamp | null;
 }
 
+/**
+ * 申込があるのに参加者の一覧にない人（この機能より前の申込）を足す。本人の分は本人が、全員の分は管理者が足せる。
+ * ニックネームと申込日時は申込のまま写し、コメントは写さない。足した人数を返す
+ */
+export async function addMissingAttendees(
+  db: Firestore,
+  eventId: string,
+  registrations: Pick<Registration, 'uid' | 'nickname' | 'createdAt'>[],
+  attendeeUids: Set<string>,
+): Promise<number> {
+  const missing = registrations.filter((r) => !attendeeUids.has(r.uid) && r.createdAt);
+  for (let i = 0; i < missing.length; i += 100) {
+    const batch = writeBatch(db);
+    for (const r of missing.slice(i, i + 100)) {
+      batch.set(attendeeRef(db, eventId, r.uid), { uid: r.uid, nickname: r.nickname, createdAt: r.createdAt });
+    }
+    await batch.commit();
+  }
+  return missing.length;
+}
+
 /** イベントの参加者を、申し込んだ順に返す（公開中のイベントはメンバー全員が読める） */
 export async function listAttendees(db: Firestore, eventId: string): Promise<Attendee[]> {
   const snap = await getDocs(query(collection(db, 'events', eventId, 'attendees'), orderBy('createdAt', 'asc')));
