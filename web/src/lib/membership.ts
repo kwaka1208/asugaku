@@ -160,6 +160,16 @@ export async function updateProfile(db: Firestore, uid: string, input: ProfileIn
     entryData(uid, input.nickname, { bio: entry?.bio ?? '', url: entry?.url ?? '', photo: entry?.photo ?? '' }),
   );
   await batch.commit();
+  // 参加者の一覧（attendees）のニックネームもそろえる。まだ作られていないもの（この機能より前の申込）や、
+  // 読めないもの（下書きに戻されたイベント）は飛ばす（毎時の Actions がそろえる）
+  const attendees = new Set<string>();
+  for (const eventId of eventIds) {
+    try {
+      if ((await getDoc(doc(db, 'events', eventId, 'attendees', uid))).exists()) attendees.add(eventId);
+    } catch {
+      // 読めなければ飛ばす
+    }
+  }
   for (let i = 0; i < eventIds.length; i += PROFILE_SYNC_CHUNK) {
     const batch = writeBatch(db);
     for (const eventId of eventIds.slice(i, i + PROFILE_SYNC_CHUNK)) {
@@ -167,6 +177,7 @@ export async function updateProfile(db: Firestore, uid: string, input: ProfileIn
         realName: input.realName,
         nickname: input.nickname,
       });
+      if (attendees.has(eventId)) batch.update(doc(db, 'events', eventId, 'attendees', uid), { nickname: input.nickname });
     }
     await batch.commit();
   }

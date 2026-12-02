@@ -1,5 +1,6 @@
 // 参加申し込みの通知（管理者宛て）、承認の通知（本人宛て）、イベントの受付メールとリマインド、
 // イベントへの申込と掲示板の書き込みの通知（管理者宛て）、管理者が書いたメール、メンバーからの問い合わせ（管理者宛て）。
+// あわせて、参加者の一覧（attendees）を申込にそろえる（lib/attendees.ts）。
 // 毎時の Actions から実行する。
 //
 //   npm run notify                 # 送信して記録する（SMTP_USER / SMTP_PASSWORD が必要）
@@ -14,6 +15,7 @@ import { connectFirestore } from './lib/firestore';
 import { applicationsMail, confirmationMail, registrationsMail, reminderMail, welcomeMail } from './lib/messages';
 import { parseReminderHour, runNotify, type DeliveryKind, type NotifyResult } from './lib/notify';
 import { createSender, smtpSettings } from './lib/smtp';
+import { syncAttendees } from './lib/attendees';
 
 const KIND_LABEL: Record<DeliveryKind, string> = {
   applications: '申し込みの通知',
@@ -51,9 +53,19 @@ async function main() {
     sender?.close();
   }
 
+  // 参加者の一覧を申込にそろえる（送信に失敗していても行う）
+  const synced = await syncAttendees(db, { dryRun, now });
+
   const note = dryRun ? '--dry-run のため、送信も書き込みもしません。' : '';
   console.log(`Firestore（${projectId}）を確認しました（${now.toISOString()}）。${note}`);
   report(result, dryRun);
+  const fixes = synced.created + synced.moved + synced.updated + synced.deleted;
+  if (fixes > 0) {
+    console.log(
+      `- 参加者の一覧を${dryRun ? 'そろえる予定です' : 'そろえました'}${synced.full ? '（すべてのイベント）' : ''}：` +
+        `足す ${synced.created}・移す ${synced.moved}・名前を直す ${synced.updated}・消す ${synced.deleted}。`,
+    );
+  }
   if (dryRun) printSamples(result, groupName, siteUrl);
   if (result.failed.length > 0) process.exitCode = 1;
 }

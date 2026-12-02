@@ -34,6 +34,7 @@ const PATH_PATTERNS = [
   /^events\/[^/]+$/,
   /^events\/[^/]+\/private\/online$/,
   /^events\/[^/]+\/registrations\/[^/]+$/,
+  /^events\/[^/]+\/attendees\/[^/]+$/,
   /^topics\/[^/]+$/,
   /^topics\/[^/]+\/replies\/[^/]+$/,
   /^mails\/[^/]+$/,

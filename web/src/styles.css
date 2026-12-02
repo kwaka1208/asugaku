@@ -1533,3 +1533,39 @@ img.avatar {
   color: var(--text-sub);
   font-size: 12px;
 }
+
+/* ---------------------------------------------------------------- 参加者の一覧（イベントの画面） */
+
+.attendees {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.attendee {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.attendee .avatar {
+  flex: 0 0 auto;
+}
+.attendee-body {
+  min-width: 0;
+  padding-top: 6px;
+}
+.attendee-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-weight: 700;
+}
+.attendee-comment {
+  margin: 4px 0 0;
+  color: var(--text);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
