@@ -27,6 +27,8 @@ export interface Registration {
   createdAt: Timestamp | null;
   /** 申し込むときに書いたコメント。書かなかったときはない */
   comment?: string;
+  /** 出欠（管理者が付ける）。出席は true、欠席は false。まだ付けていなければない */
+  attended?: boolean;
 }
 
 /** 自分の申込（マイページ用）。どのイベントへの申込かを eventId で持つ */

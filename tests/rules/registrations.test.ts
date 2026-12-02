@@ -22,6 +22,7 @@ import {
   writeBatch,
   type Firestore,
 } from 'firebase/firestore';
+import { listAllRegistrations, setAttendance } from '../../web/src/lib/attendance';
 import { getEvent } from '../../web/src/lib/events';
 import { LIMITS } from '../../web/src/lib/limits';
 import { listNewRegistrations } from '../../web/src/lib/notices';
@@ -387,5 +388,43 @@ describe('読み取り', () => {
     );
     const event = await getEvent(userDb('admin'), 'ev1');
     expect(event?.registrationCount).toBe(2);
+  });
+});
+
+describe('出欠', () => {
+  beforeEach(async () => {
+    await seedEvent('ev');
+    await seedRegistration('ev', 'alice');
+  });
+
+  async function attendedOf(uid: string) {
+    return (await getMyRegistration(userDb(uid), 'ev', uid))?.attended;
+  }
+
+  it('管理者は出席・欠席を付け、未確認に戻せる', async () => {
+    await assertSucceeds(setAttendance(userDb('admin'), 'ev', 'alice', true));
+    expect(await attendedOf('alice')).toBe(true);
+    await assertSucceeds(setAttendance(userDb('admin'), 'ev', 'alice', false));
+    expect(await attendedOf('alice')).toBe(false);
+    await assertSucceeds(setAttendance(userDb('admin'), 'ev', 'alice', null));
+    expect(await attendedOf('alice')).toBeUndefined();
+  });
+
+  it('本人やほかの参加者は付けられない', async () => {
+    await assertFails(setAttendance(userDb('alice'), 'ev', 'alice', true));
+    await assertFails(setAttendance(userDb('bob'), 'ev', 'alice', true));
+  });
+
+  it('真偽値でない値や、ほかの項目といっしょには変えられない', async () => {
+    const ref = doc(userDb('admin'), 'events', 'ev', 'registrations', 'alice');
+    await assertFails(updateDoc(ref, { attended: 'yes' }));
+    await assertFails(updateDoc(ref, { attended: true, realName: '別の名前' }));
+  });
+
+  it('管理者は、集計のためにすべての申込を読める。参加者は読めない', async () => {
+    await seedRegistration('ev', 'bob');
+    const all = await assertSucceeds(listAllRegistrations(userDb('admin')));
+    expect(all.map((r) => r.uid).sort()).toEqual(['alice', 'bob']);
+    await assertFails(listAllRegistrations(userDb('alice')));
   });
 });

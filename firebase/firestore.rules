@@ -656,6 +656,11 @@ service cloud.firestore {
           && request.resource.data.realName == getAfter(memberPath(uid)).data.realName
           && request.resource.data.nickname == getAfter(memberPath(uid)).data.nickname;
 
+        // 管理者が出欠を付ける（attended：出席は true、欠席は false。消すと未確認）。ほかの項目は変えられない
+        allow update: if isAdmin()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['attended'])
+          && (!('attended' in request.resource.data) || request.resource.data.attended is bool);
+
         // 取り込み
         allow write: if importing();
 
