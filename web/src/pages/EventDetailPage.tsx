@@ -8,13 +8,21 @@ import { Markdown } from '@/components/Markdown';
 import { PostBody } from '@/components/PostBody';
 import { useMember } from '@/components/RequireMember';
 import { Loading, LoadError } from '@/components/Status';
+import { TextField } from '@/components/TextField';
 import { isPermissionDenied } from '@/lib/errors';
 import { eventKeys } from '@/lib/eventKeys';
 import { getEvent, getOnlineAccess, type EventDoc } from '@/lib/events';
 import { db } from '@/lib/firebase';
 import { formatDateTime, formatEventDate } from '@/lib/format';
 import { isAdminRole, type Member } from '@/lib/membership';
-import { cancelRegistration, getMyRegistration, register, registrationStatus } from '@/lib/registrations';
+import { LIMITS } from '@/lib/limits';
+import {
+  cancelRegistration,
+  getMyRegistration,
+  register,
+  registrationStatus,
+  type Registration,
+} from '@/lib/registrations';
 import { adminEventsKey } from '@/pages/admin/adminEventsKey';
 
 export function EventDetailPage() {
@@ -56,10 +64,11 @@ export function EventDetailPage() {
   if (registration.isPending) return <Loading />;
   if (registration.isError) return <LoadError />;
 
-  return <EventDetail event={event.data} registered={!!registration.data} me={me} />;
+  return <EventDetail event={event.data} registration={registration.data} me={me} />;
 }
 
-function EventDetail({ event, registered, me }: { event: EventDoc; registered: boolean; me: Member }) {
+function EventDetail({ event, registration, me }: { event: EventDoc; registration: Registration | null; me: Member }) {
+  const registered = !!registration;
   const status = registrationStatus(event, registered, new Date());
   const start = event.startAt.toDate();
   const deadline = event.deadlineAt.toDate();
@@ -99,7 +108,7 @@ function EventDetail({ event, registered, me }: { event: EventDoc; registered: b
           <dd>{deadline.getTime() === start.getTime() ? '開始日時まで' : formatDateTime(deadline)}</dd>
         </dl>
 
-        <RegistrationPanel event={event} status={status} me={me} />
+        <RegistrationPanel event={event} status={status} me={me} comment={registration?.comment} />
 
         {event.body && <Markdown text={event.body} />}
 
@@ -127,15 +136,24 @@ function OnlineAccess({ event, canRead, uid }: { event: EventDoc; canRead: boole
   return <PostBody text={access.data} />;
 }
 
-function RegistrationPanel({ event, status, me }: { event: EventDoc; status: ReturnType<typeof registrationStatus>; me: Member }) {
+interface RegistrationPanelProps {
+  event: EventDoc;
+  status: ReturnType<typeof registrationStatus>;
+  me: Member;
+  /** 申し込んだときに書いたコメント */
+  comment?: string;
+}
+
+function RegistrationPanel({ event, status, me, comment }: RegistrationPanelProps) {
   const queryClient = useQueryClient();
   const [confirmingCancel, setConfirmingCancel] = useState(false);
+  const [draft, setDraft] = useState('');
   // 成功しても失敗しても読み直す（ほかの人の申込で、定員や申込数が変わっていることがあるため）
   const refetch = async () => {
     await queryClient.invalidateQueries({ queryKey: eventKeys.all });
     await queryClient.invalidateQueries({ queryKey: adminEventsKey });
   };
-  const apply = useMutation({ mutationFn: () => register(db, event.id, me), onSettled: refetch });
+  const apply = useMutation({ mutationFn: () => register(db, event.id, me, draft), onSettled: refetch });
   const cancel = useMutation({
     mutationFn: () => cancelRegistration(db, event.id, me.uid),
     onSettled: async () => {
@@ -164,9 +182,21 @@ function RegistrationPanel({ event, status, me }: { event: EventDoc; status: Ret
         </p>
       )}
       {status === 'open' && (
-        <button type="button" className="button-primary" disabled={busy} onClick={() => apply.mutate()}>
-          申し込む
-        </button>
+        <>
+          <TextField
+            label="コメント"
+            value={draft}
+            onChange={setDraft}
+            maxLength={LIMITS.registrationComment}
+            disabled={busy}
+            multiline
+            rows={3}
+            help={`管理者への連絡などがあれば書いてください（任意。${LIMITS.registrationComment} 文字まで）。管理者だけが読めます。`}
+          />
+          <button type="button" className="button-primary" disabled={busy} onClick={() => apply.mutate()}>
+            申し込む
+          </button>
+        </>
       )}
       {status === 'registered' &&
         (confirmingCancel ? (
@@ -184,17 +214,33 @@ function RegistrationPanel({ event, status, me }: { event: EventDoc; status: Ret
         ) : (
           <>
             <p className="done">申し込み済みです。</p>
+            {comment && <MyComment comment={comment} />}
             <p className="help">キャンセルできるのは、開始日時（{startText}）までです。</p>
             <button type="button" className="button-secondary" disabled={busy} onClick={() => setConfirmingCancel(true)}>
               申し込みをキャンセルする
             </button>
           </>
         ))}
-      {status === 'registered-started' && <p className="done">申し込み済みです。</p>}
+      {status === 'registered-started' && (
+        <>
+          <p className="done">申し込み済みです。</p>
+          {comment && <MyComment comment={comment} />}
+        </>
+      )}
       {status === 'full' && <p>定員に達したため、申し込みを締め切りました。</p>}
       {status === 'closed' && <p>申し込みは締め切りました。</p>}
       {status === 'ended' && <p>このイベントは終了しました。</p>}
       {status === 'draft' && <p>下書きのため、申し込めません。管理者だけが見られます。</p>}
     </section>
+  );
+}
+
+/** 申し込んだときに書いたコメント（本人に見せる） */
+function MyComment({ comment }: { comment: string }) {
+  return (
+    <dl className="summary">
+      <dt>コメント</dt>
+      <dd className="pre-wrap">{comment}</dd>
+    </dl>
   );
 }

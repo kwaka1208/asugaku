@@ -680,6 +680,15 @@ describe('イベントへの申込の通知', () => {
     expect(sent).toHaveLength(2);
   });
 
+  it('コメントがあれば、申込者の下に載せる', async () => {
+    await db.doc('group/notify').set({ registrationsCheckedAt: since });
+    await addRegistration('e1', 'alice', recent());
+    await db.doc('events/e1/registrations/alice').update({ comment: '子ども 2 人と\n参加します' });
+    const { sent, send } = sender();
+    await run({ send, now });
+    expect(sent[0].mail.text).toContain('- alice 本名（alice さん）\n  コメント：子ども 2 人と\n  参加します\n');
+  });
+
   it('直前の 1 分に書かれた申込は、次の回に回す', async () => {
     await db.doc('group/notify').set({ registrationsCheckedAt: since });
     await addRegistration('e1', 'alice', Timestamp.fromMillis(now.getTime() - 10_000));

@@ -41,13 +41,19 @@ export interface RegistrationSummary {
   eventTitle: string;
   realName: string;
   nickname: string;
+  /** 申し込むときに書いたコメント。書かなかったときはない */
+  comment?: string;
 }
 
 /** 管理者宛て：その回に見つかったイベントへの新しい申込を、イベントごとにまとめて知らせる */
 export function registrationsMail(groupName: string, siteUrl: string, registrations: RegistrationSummary[]): Mail {
   const lines: string[] = [];
   for (const [eventId, regs] of groupBy(registrations, (r) => r.eventId)) {
-    lines.push(`■ ${regs[0].eventTitle}`, ...regs.map((r) => `- ${r.realName}（${r.nickname}）`));
+    lines.push(`■ ${regs[0].eventTitle}`);
+    for (const r of regs) {
+      lines.push(`- ${r.realName}（${r.nickname}）`);
+      if (r.comment) lines.push(`  コメント：${indent(r.comment)}`);
+    }
     lines.push(`申込者の一覧：${pageUrl(siteUrl, `/admin/events/${eventId}`)}`, '');
   }
   return {
