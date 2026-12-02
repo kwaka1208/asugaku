@@ -1,17 +1,26 @@
-// イベントの申込者の一覧（管理者）。申込日時の古い順に並べる
-import { useQuery } from '@tanstack/react-query';
+// イベントの申込者の一覧（管理者）。申込日時の古い順に並べる。
+// 申込者ごとに、出欠（出席・欠席）を付けられる。押した方をもう一度押すと、未確認に戻す
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { LoadError } from '@/components/Status';
+import { setAttendance, type Attendance } from '@/lib/attendance';
 import { db } from '@/lib/firebase';
 import { formatDateTime } from '@/lib/format';
-import { listRegistrations } from '@/lib/registrations';
+import { listRegistrations, type Registration } from '@/lib/registrations';
 import { adminEventsKey } from './adminEventsKey';
 
+/** 出欠の集計（AttendancePage）のキャッシュのキー。出欠を付けたら読み直す */
+export const attendanceKey = ['admin', 'attendance'] as const;
+
 export function Registrants({ eventId }: { eventId: string }) {
-  const regs = useQuery({ queryKey: [...adminEventsKey, eventId, 'registrations'], queryFn: () => listRegistrations(db, eventId) });
+  const key = [...adminEventsKey, eventId, 'registrations'];
+  const regs = useQuery({ queryKey: key, queryFn: () => listRegistrations(db, eventId) });
 
   if (regs.isPending) return <section className="card" aria-busy="true"><div className="skeleton" style={{ height: 60 }} /></section>;
   if (regs.isError) return <LoadError />;
+
+  const attended = regs.data.filter((r) => r.attended === true).length;
+  const absent = regs.data.filter((r) => r.attended === false).length;
 
   return (
     <section className="card">
@@ -19,21 +28,32 @@ export function Registrants({ eventId }: { eventId: string }) {
       {regs.data.length === 0 ? (
         <p>まだ申込はありません。</p>
       ) : (
-        <ol className="registrants">
-          {regs.data.map((r) => (
-            <li key={r.uid}>
-              <div>
-                {r.realName}
-                <span className="card-subtitle">（{r.nickname}）</span>
-              </div>
-              <div className="help">
-                {r.email}
-                {r.createdAt && ` ・ ${formatDateTime(r.createdAt.toDate())}`}
-              </div>
-              {r.comment && <p className="registrant-comment pre-wrap">{r.comment}</p>}
-            </li>
-          ))}
-        </ol>
+        <>
+          <p className="help">
+            出欠：出席 {attended} 人・欠席 {absent} 人・未確認 {regs.data.length - attended - absent} 人。
+            押した方をもう一度押すと、未確認に戻ります。集計は <Link to="/admin/attendance">出席状況</Link> で見られます。
+          </p>
+          <ol className="registrants">
+            {regs.data.map((r) => (
+              <li key={r.uid}>
+                <div className="registrant-row">
+                  <div>
+                    <div>
+                      {r.realName}
+                      <span className="card-subtitle">（{r.nickname}）</span>
+                    </div>
+                    <div className="help">
+                      {r.email}
+                      {r.createdAt && ` ・ ${formatDateTime(r.createdAt.toDate())}`}
+                    </div>
+                  </div>
+                  <AttendanceToggle eventId={eventId} registration={r} queryKey={key} />
+                </div>
+                {r.comment && <p className="registrant-comment pre-wrap">{r.comment}</p>}
+              </li>
+            ))}
+          </ol>
+        </>
       )}
       {regs.data.length > 0 && (
         <Link to={`/admin/mails/new?event=${eventId}`} className="button-secondary">
@@ -41,5 +61,54 @@ export function Registrants({ eventId }: { eventId: string }) {
         </Link>
       )}
     </section>
+  );
+}
+
+function AttendanceToggle({
+  eventId,
+  registration,
+  queryKey,
+}: {
+  eventId: string;
+  registration: Registration;
+  queryKey: unknown[];
+}) {
+  const queryClient = useQueryClient();
+  const current: Attendance = registration.attended ?? null;
+  const update = useMutation({
+    mutationFn: (next: Attendance) => setAttendance(db, eventId, registration.uid, next),
+    // すぐに表示を変え、失敗したら読み直して元に戻す
+    onMutate: (next) => {
+      queryClient.setQueryData<Registration[]>(queryKey, (list) =>
+        list?.map((r) => {
+          if (r.uid !== registration.uid) return r;
+          const { attended: _, ...rest } = r;
+          return next === null ? rest : { ...rest, attended: next };
+        }),
+      );
+    },
+    onSettled: async () => {
+      await queryClient.invalidateQueries({ queryKey });
+      await queryClient.invalidateQueries({ queryKey: attendanceKey });
+    },
+  });
+  const choose = (value: boolean) => update.mutate(current === value ? null : value);
+
+  return (
+    <div className="attendance">
+      <div className="segmented segmented-small" role="group" aria-label={`${registration.realName}さんの出欠`}>
+        <button type="button" aria-pressed={current === true} disabled={update.isPending} onClick={() => choose(true)}>
+          出席
+        </button>
+        <button type="button" aria-pressed={current === false} disabled={update.isPending} onClick={() => choose(false)}>
+          欠席
+        </button>
+      </div>
+      {update.isError && (
+        <span className="error" role="alert">
+          保存できませんでした
+        </span>
+      )}
+    </div>
   );
 }

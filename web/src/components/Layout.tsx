@@ -154,6 +154,7 @@ export function Layout() {
                   参加申し込み
                   <NavBadge count={notices.applications} label="未処理" />
                 </NavLink>
+                <NavLink to="/admin/attendance">出席状況</NavLink>
                 <NavLink to="/admin/members">メンバー管理</NavLink>
                 <NavLink to="/admin/mails">メール</NavLink>
                 <NavLink to="/admin/inquiries">問い合わせ</NavLink>
