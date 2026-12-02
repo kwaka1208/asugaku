@@ -877,6 +877,16 @@ ul.error {
   margin: 0;
   padding-left: 24px;
 }
+/* 申し込むときに書いたコメント */
+.registrant-comment {
+  margin: 4px 0 0;
+  padding: 6px 10px;
+  border-left: 3px solid var(--accent-light);
+  background: var(--bg);
+  border-radius: 4px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
 
 /* 本文（Markdown） */
 .markdown {

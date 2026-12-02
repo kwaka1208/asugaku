@@ -269,6 +269,7 @@ export async function runNotify(opts: NotifyOptions): Promise<NotifyResult> {
           eventTitle: event.title,
           realName: reg.get('realName'),
           nickname: reg.get('nickname'),
+          ...(reg.get('comment') ? { comment: reg.get('comment') as string } : {}),
         });
       }
       const to = { name: reg.get('realName'), email: reg.get('email') };

@@ -6,6 +6,8 @@ export const LIMITS = {
   guestMessage: 2000,
   personName: 100,
   reason: 1000,
+  /** イベントに申し込むときのコメント（管理者だけが読む） */
+  registrationComment: 200,
   eventTitle: 100,
   eventBody: 10000,
   eventVenue: 100,

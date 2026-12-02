@@ -25,6 +25,8 @@ export interface Registration {
   nickname: string;
   email: string;
   createdAt: Timestamp | null;
+  /** 申し込むときに書いたコメント。書かなかったときはない */
+  comment?: string;
 }
 
 /** 自分の申込（マイページ用）。どのイベントへの申込かを eventId で持つ */
@@ -46,15 +48,20 @@ export async function getMyRegistration(db: Firestore, eventId: string, uid: str
   return snap.exists() ? (snap.data() as Registration) : null;
 }
 
-/** 申し込む。名前とメールアドレスは members の内容を写す（ルールで一致を確かめる） */
-export async function register(db: Firestore, eventId: string, member: Member): Promise<void> {
+/**
+ * 申し込む。名前とメールアドレスは members の内容を写す（ルールで一致を確かめる）。
+ * コメントは前後の空白を取り、空なら書かない
+ */
+export async function register(db: Firestore, eventId: string, member: Member, comment = ''): Promise<void> {
   const batch = writeBatch(db);
+  const trimmed = comment.trim();
   batch.set(registrationRef(db, eventId, member.uid), {
     uid: member.uid,
     realName: member.realName,
     nickname: member.nickname,
     email: member.email,
     createdAt: serverTimestamp(),
+    ...(trimmed ? { comment: trimmed } : {}),
   });
   batch.update(eventRef(db, eventId), { registrationCount: increment(1) });
   await batch.commit();

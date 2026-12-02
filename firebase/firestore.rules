@@ -675,10 +675,13 @@ service cloud.firestore {
           && request.time < get(eventPath(eventId)).data.startAt
           && getAfter(eventPath(eventId)).data.registrationCount == get(eventPath(eventId)).data.registrationCount - 1;
 
-        // 名前とメールアドレスは、自分の members の内容を写す
+        // 名前とメールアドレスは、自分の members の内容を写す。
+        // コメント（comment）は書かなくてもよい。書くときは 1〜200 文字（管理者だけが読む）
         function validRegistration(uid, d) {
           let me = get(memberPath(uid)).data;
-          return exactKeys(d, ['uid', 'realName', 'nickname', 'email', 'createdAt'])
+          return d.keys().hasOnly(['uid', 'realName', 'nickname', 'email', 'createdAt', 'comment'])
+            && d.keys().hasAll(['uid', 'realName', 'nickname', 'email', 'createdAt'])
+            && (!('comment' in d) || text(d.comment, 1, 200))
             && d.uid == uid
             && d.realName == me.realName
             && d.nickname == me.nickname

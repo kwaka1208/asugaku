@@ -23,6 +23,7 @@ import {
   type Firestore,
 } from 'firebase/firestore';
 import { getEvent } from '../../web/src/lib/events';
+import { LIMITS } from '../../web/src/lib/limits';
 import { listNewRegistrations } from '../../web/src/lib/notices';
 import type { Member, Role } from '../../web/src/lib/membership';
 import {
@@ -151,6 +152,33 @@ describe('申込', () => {
     const reg = await getMyRegistration(userDb('alice'), 'ev', 'alice');
     expect(reg?.realName).toBe('alice 本名');
     expect(reg?.email).toBe('alice@example.com');
+  });
+
+  it('コメントを付けて申し込める。前後の空白は取り、空なら書かない', async () => {
+    await seedEvent('ev');
+    await assertSucceeds(register(userDb('alice'), 'ev', memberOf('alice'), '  車いすで参加します\n'));
+    expect((await getMyRegistration(userDb('alice'), 'ev', 'alice'))?.comment).toBe('車いすで参加します');
+    await assertSucceeds(register(userDb('bob'), 'ev', memberOf('bob'), '   '));
+    const bob = await getMyRegistration(userDb('bob'), 'ev', 'bob');
+    expect(bob).not.toBeNull();
+    expect(bob && 'comment' in bob).toBe(false);
+  });
+
+  it('長すぎるコメント、文字でないコメント、ほかの項目は書けない', async () => {
+    await seedEvent('ev');
+    await assertFails(register(userDb('alice'), 'ev', memberOf('alice'), 'あ'.repeat(LIMITS.registrationComment + 1)));
+    const base = { uid: 'alice', realName: 'alice 本名', nickname: 'alice', email: 'alice@example.com', createdAt: serverTimestamp() };
+    const write = (extra: Record<string, unknown>) => {
+      const db = userDb('alice');
+      const batch = writeBatch(db);
+      batch.set(doc(db, 'events', 'ev', 'registrations', 'alice'), { ...base, ...extra });
+      batch.update(doc(db, 'events', 'ev'), { registrationCount: increment(1) });
+      return batch.commit();
+    };
+    await assertFails(write({ comment: 123 }));
+    await assertFails(write({ comment: '' }));
+    await assertFails(write({ note: 'x' }));
+    await assertSucceeds(register(userDb('alice'), 'ev', memberOf('alice'), 'あ'.repeat(LIMITS.registrationComment)));
   });
 
   it('管理者も、メンバーとして申し込める', async () => {

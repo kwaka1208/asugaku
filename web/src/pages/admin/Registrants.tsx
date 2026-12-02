@@ -30,6 +30,7 @@ export function Registrants({ eventId }: { eventId: string }) {
                 {r.email}
                 {r.createdAt && ` ・ ${formatDateTime(r.createdAt.toDate())}`}
               </div>
+              {r.comment && <p className="registrant-comment pre-wrap">{r.comment}</p>}
             </li>
           ))}
         </ol>
