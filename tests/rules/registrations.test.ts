@@ -510,20 +510,38 @@ describe('参加者の一覧（attendees）', () => {
     await assertSucceeds(cancelRegistration(userDb('alice'), 'ev', 'alice'));
   });
 
-  it('一覧にない前からの申込は、本人が自分の分を、管理者が全員の分を足せる。コメントは写さない', async () => {
+  it('一覧にない前からの申込は、本人が自分の分を、管理者が全員の分を、コメントごと足せる', async () => {
     await seedEvent('ev');
     await seedRegistration('ev', 'alice');
     await seedRegistration('ev', 'owner');
+    await seed((db) => updateDoc(doc(db, 'events', 'ev', 'registrations', 'alice'), { comment: '前のコメント' }));
     const regs = await listRegistrations(userDb('admin'), 'ev');
     const mine = regs.filter((r) => r.uid === 'alice');
     // ほかの人の分は足せない
-    await assertFails(addMissingAttendees(userDb('bob'), 'ev', mine, new Set()));
-    await assertSucceeds(addMissingAttendees(userDb('alice'), 'ev', mine, new Set()));
+    await assertFails(addMissingAttendees(userDb('bob'), 'ev', mine, new Map()));
+    await assertSucceeds(addMissingAttendees(userDb('alice'), 'ev', mine, new Map()));
     // 管理者は、特権管理者の分も含めて足せる
-    expect(await assertSucceeds(addMissingAttendees(userDb('admin'), 'ev', regs, new Set(['alice'])))).toBe(1);
+    const have = new Map((await listAttendees(userDb('admin'), 'ev')).map((a) => [a.uid, a]));
+    expect(await assertSucceeds(addMissingAttendees(userDb('admin'), 'ev', regs, have))).toBe(1);
     const list = await listAttendees(userDb('bob'), 'ev');
     expect(list.map((a) => a.uid).sort()).toEqual(['alice', 'owner']);
-    expect(list.every((a) => a.comment === undefined)).toBe(true);
+    expect(list.find((a) => a.uid === 'alice')?.comment).toBe('前のコメント');
+  });
+
+  it('コメントを写さずに足した分は、本人か管理者がコメントを申込にそろえられる', async () => {
+    await seedEvent('ev');
+    await seedRegistration('ev', 'alice');
+    await seed(async (db) => {
+      await updateDoc(doc(db, 'events', 'ev', 'registrations', 'alice'), { comment: 'よろしく' });
+      await setDoc(doc(db, 'events', 'ev', 'attendees', 'alice'), { uid: 'alice', nickname: 'alice', createdAt: Timestamp.now() });
+    });
+    const regs = await listRegistrations(userDb('admin'), 'ev');
+    const have = () => listAttendees(userDb('admin'), 'ev').then((l) => new Map(l.map((a) => [a.uid, a])));
+    // ほかの人や、申込と違うコメントではそろえられない
+    await assertFails(addMissingAttendees(userDb('bob'), 'ev', regs, await have()));
+    await assertFails(updateDoc(doc(userDb('alice'), 'events', 'ev', 'attendees', 'alice'), { comment: '別のコメント' }));
+    await assertSucceeds(addMissingAttendees(userDb('admin'), 'ev', regs, await have()));
+    expect((await have()).get('alice')?.comment).toBe('よろしく');
   });
 
   it('足すときに、申込と違うニックネームやコメントは書けない。申込がなければ足せない', async () => {
@@ -532,7 +550,7 @@ describe('参加者の一覧（attendees）', () => {
     const reg = (await listRegistrations(userDb('admin'), 'ev'))[0];
     const ref = doc(userDb('alice'), 'events', 'ev', 'attendees', 'alice');
     await assertFails(setDoc(ref, { uid: 'alice', nickname: '別の名前', createdAt: reg.createdAt }));
-    await assertFails(setDoc(ref, { uid: 'alice', nickname: reg.nickname, createdAt: reg.createdAt, comment: 'x' }));
+    await assertFails(setDoc(ref, { uid: 'alice', nickname: reg.nickname, createdAt: reg.createdAt, comment: '申込にないコメント' }));
     await assertFails(
       setDoc(doc(userDb('bob'), 'events', 'ev', 'attendees', 'bob'), { uid: 'bob', nickname: 'bob', createdAt: reg.createdAt }),
     );

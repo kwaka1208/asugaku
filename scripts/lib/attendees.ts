@@ -1,11 +1,15 @@
 // 参加者の一覧（events/{eventId}/attendees/{uid}）を、申込（registrations）にそろえる。毎時の Actions から実行する。
 // ふだんは画面が申込・キャンセルと同じ書き込みで作り・消すので、ここで直すのは、ずれたものだけ：
-// - この機能より前の申込（参加者の一覧がない）。コメントは写さない（そのころは「管理者だけが読める」と案内していたため）
-// - 新しい uid への引き継ぎ（relinks）で、申込だけが新しい uid に移ったもの。元の uid の参加者を、コメントごと移す
-// - 申込がないのに残っているもの（消す）、ニックネームが申込と違うもの（そろえる）
-// 初めての回は、すべてのイベントをそろえる（group/notify の attendeesSyncedAt）。そのあとは、開始前のイベントだけを見る
+// - この機能より前の申込（参加者の一覧がない）。ニックネームとコメントを写して足す
+// - 新しい uid への引き継ぎ（relinks）で、申込だけが新しい uid に移ったもの。新しい uid で足し、元の uid の分を消す
+// - 申込がないのに残っているもの（消す）、ニックネームやコメントが申込と違うもの（そろえる）
+// 初めての回は、すべてのイベントをそろえる（group/notify の FULL_SYNC_FIELD）。そのあとは、開始前のイベントだけを見る。
+// そろえ方を変えたときは FULL_SYNC_FIELD の名前を変え、もう一度すべてのイベントをそろえる
+// （v1.5 の初めは、前からの申込のコメントを写していなかったので、写し直すために変えた）
 import { FieldValue, Timestamp, type Firestore } from 'firebase-admin/firestore';
 import { NOTIFY_STATE_PATH } from './notify';
+
+export const FULL_SYNC_FIELD = 'attendeesFullSyncV2At';
 
 export interface SyncResult {
   created: number;
@@ -24,7 +28,7 @@ export async function syncAttendees(db: Firestore, opts: { dryRun: boolean; now?
   if (!(await db.doc('group/profile').get()).exists) return result;
 
   const stateRef = db.doc(NOTIFY_STATE_PATH);
-  result.full = (await stateRef.get()).get('attendeesSyncedAt') == null;
+  result.full = (await stateRef.get()).get(FULL_SYNC_FIELD) == null;
 
   // 新しい uid → 元の uid
   const oldUidOf = new Map<string, string>();
@@ -43,22 +47,26 @@ export async function syncAttendees(db: Firestore, opts: { dryRun: boolean; now?
 
       for (const [uid, reg] of regs) {
         const nickname: string = reg.get('nickname');
+        const regComment = reg.get('comment');
+        const comment = typeof regComment === 'string' ? regComment : '';
         const att = atts.get(uid);
         if (att) {
-          if (att.get('nickname') !== nickname) {
-            write(() => t.update(att.ref, { nickname }));
+          const fix: Record<string, unknown> = {};
+          if (att.get('nickname') !== nickname) fix.nickname = nickname;
+          if ((att.get('comment') ?? '') !== comment) fix.comment = comment ? comment : FieldValue.delete();
+          if (Object.keys(fix).length > 0) {
+            write(() => t.update(att.ref, fix));
             c.updated++;
           }
           continue;
         }
         const old = oldUidOf.get(uid);
         const from = old !== undefined && !regs.has(old) ? atts.get(old) : undefined;
-        const comment = from?.get('comment');
         const data = {
           uid,
           nickname,
           createdAt: reg.get('createdAt') ?? FieldValue.serverTimestamp(),
-          ...(typeof comment === 'string' && comment ? { comment } : {}),
+          ...(comment ? { comment } : {}),
         };
         write(() => t.set(event.ref.collection('attendees').doc(uid), data));
         // 元の uid の参加者は、下の「申込がない」で消す
@@ -80,6 +88,6 @@ export async function syncAttendees(db: Firestore, opts: { dryRun: boolean; now?
     result.deleted += counts.deleted;
   }
 
-  if (!opts.dryRun) await stateRef.set({ attendeesSyncedAt: Timestamp.fromDate(now) }, { merge: true });
+  if (!opts.dryRun) await stateRef.set({ [FULL_SYNC_FIELD]: Timestamp.fromDate(now) }, { merge: true });
   return result;
 }

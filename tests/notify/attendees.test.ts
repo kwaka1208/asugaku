@@ -47,19 +47,28 @@ afterAll(async () => {
 });
 
 describe('参加者の一覧をそろえる', () => {
-  it('初めての回は、過去のイベントも含めてすべての申込から作る。コメントは写さない', async () => {
+  it('初めての回は、過去のイベントも含めてすべての申込から、ニックネームとコメントを写して作る', async () => {
     await addEvent('past', -30);
     await addEvent('next', 5);
-    await addRegistration('past', 'alice', { comment: '管理者だけに伝えたこと' });
+    await addRegistration('past', 'alice', { comment: 'よろしくお願いします' });
     await addRegistration('next', 'bob');
     const result = await syncAttendees(db, { dryRun: false, now });
     expect(result).toMatchObject({ created: 2, full: true });
     const past = await attendees('past');
-    expect(past.alice).toMatchObject({ uid: 'alice', nickname: 'alice さん' });
-    expect(past.alice.comment).toBeUndefined();
+    expect(past.alice).toMatchObject({ uid: 'alice', nickname: 'alice さん', comment: 'よろしくお願いします' });
     expect(past.alice.realName).toBeUndefined();
     expect(past.alice.email).toBeUndefined();
     expect(Object.keys(await attendees('next'))).toEqual(['bob']);
+  });
+
+  it('そろえ方を変えたあとは、もう一度すべてのイベントをそろえる（前の印があっても）', async () => {
+    await addEvent('past', -30);
+    await addRegistration('past', 'alice', { comment: 'コメント' });
+    await db.doc('events/past/attendees/alice').set({ uid: 'alice', nickname: 'alice さん', createdAt: Timestamp.now() });
+    await db.doc('group/notify').set({ attendeesSyncedAt: Timestamp.now() });
+    const result = await syncAttendees(db, { dryRun: false, now });
+    expect(result).toMatchObject({ full: true, updated: 1 });
+    expect((await attendees('past')).alice).toMatchObject({ comment: 'コメント' });
   });
 
   it('2 回目からは、開始前のイベントだけを見る', async () => {
@@ -73,17 +82,20 @@ describe('参加者の一覧をそろえる', () => {
     expect(await attendees('past')).toEqual({});
   });
 
-  it('申込のない参加者を消し、ニックネームを申込にそろえる。合っているものは変えない', async () => {
+  it('申込のない参加者を消し、ニックネームとコメントを申込にそろえる。合っているものは変えない', async () => {
     await addEvent('next', 5);
-    await addRegistration('next', 'alice', { nickname: '新しい名前' });
-    await addRegistration('next', 'bob');
+    await addRegistration('next', 'alice', { nickname: '新しい名前', comment: 'よろしく' });
+    await addRegistration('next', 'bob', { comment: 'はい' });
+    await addRegistration('next', 'carol', { comment: '写していなかったコメント' });
+    await db.doc('events/next/attendees/carol').set({ uid: 'carol', nickname: 'carol さん', createdAt: Timestamp.now() });
     await db.doc('events/next/attendees/alice').set({ uid: 'alice', nickname: '古い名前', comment: 'よろしく', createdAt: Timestamp.now() });
     await db.doc('events/next/attendees/bob').set({ uid: 'bob', nickname: 'bob さん', comment: 'はい', createdAt: Timestamp.now() });
     await db.doc('events/next/attendees/gone').set({ uid: 'gone', nickname: 'gone', createdAt: Timestamp.now() });
     const result = await syncAttendees(db, { dryRun: false, now });
-    expect(result).toMatchObject({ created: 0, updated: 1, deleted: 1 });
+    expect(result).toMatchObject({ created: 0, updated: 2, deleted: 1 });
     const list = await attendees('next');
-    expect(Object.keys(list).sort()).toEqual(['alice', 'bob']);
+    expect(Object.keys(list).sort()).toEqual(['alice', 'bob', 'carol']);
+    expect(list.carol).toMatchObject({ comment: '写していなかったコメント' });
     expect(list.alice).toMatchObject({ nickname: '新しい名前', comment: 'よろしく' });
     expect(list.bob).toMatchObject({ nickname: 'bob さん', comment: 'はい' });
   });
@@ -91,7 +103,7 @@ describe('参加者の一覧をそろえる', () => {
   it('新しい uid に引き継いだ人は、元の uid の参加者をコメントごと移す', async () => {
     await addEvent('next', 5);
     await db.doc('relinks/new-alice').set({ uid: 'new-alice', oldUid: 'alice' });
-    await addRegistration('next', 'new-alice', { nickname: 'alice さん' });
+    await addRegistration('next', 'new-alice', { nickname: 'alice さん', comment: '楽しみです' });
     await db.doc('events/next/attendees/alice').set({ uid: 'alice', nickname: 'alice さん', comment: '楽しみです', createdAt: Timestamp.now() });
     const result = await syncAttendees(db, { dryRun: false, now });
     expect(result).toMatchObject({ moved: 1, created: 0, deleted: 0 });
