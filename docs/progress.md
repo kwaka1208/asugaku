@@ -281,7 +281,8 @@
 - メニューに新着の件数を出すようにした（掲示板はメンバー全員、参加申し込みとイベント管理は管理者）。どこまで見たかはブラウザ（localStorage）に覚える。設計は `docs/design.md` の「新着の知らせ（画面）」
 - 管理者が `registrations` を collectionGroup で読めるよう、ルールとインデックス（`createdAt` の COLLECTION_GROUP）を足した
 - 版を `v1.2` にした
-- 確かめたこと：通知のテスト（`tests/notify/notify.test.ts`）、ルールのテスト、単体テスト（`tests/unit/notices.test.ts`）、エミュレーターと Playwright で、バッジの表示（広い画面とスマホのドロワー）と、一覧を開くと数が消えること
+- どこまで見たかを、ブラウザ（localStorage）ではなく Firestore の `notices/{uid}` に覚えるように変えた。端末をまたいで同じ数を出すため
+- 確かめたこと：通知のテスト（`tests/notify/notify.test.ts`）、ルールのテスト、単体テスト（`tests/unit/notices.test.ts`）、`notices` のルールと読み書きのテスト（`tests/rules/notices.test.ts`）、エミュレーターと Playwright で、バッジの表示（広い画面とスマホのドロワー）と、一覧を開くと数が消えること
 
 ## 後回しにしていること
 

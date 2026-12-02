@@ -4,25 +4,29 @@ import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { useMember } from '@/components/RequireMember';
-import { isNewTopic, useReadTopics } from '@/components/useNotices';
+import { isNewTopic, useNoticeState } from '@/components/useNotices';
 import { Loading, LoadError } from '@/components/Status';
-import { listTopics, TOPIC_LIST_LIMIT } from '@/lib/board';
+import { listTopics, TOPIC_LIST_LIMIT, type TopicDoc } from '@/lib/board';
 import { boardKeys } from '@/lib/boardKeys';
 import { db } from '@/lib/firebase';
 import { formatDateTime } from '@/lib/format';
-import { getSeen, markSeen } from '@/lib/notices';
+import { markSeen } from '@/lib/notices';
 
 export function BoardPage() {
   const me = useMember();
   const topics = useQuery({ queryKey: boardKeys.topics, queryFn: () => listTopics(db) });
   // 「新着」は、この画面を開く前に見たところから数える（開いたあとに 0 に戻しても、印は残す）
-  const [since] = useState(() => getSeen(me.uid, 'board'));
-  const readTopics = useReadTopics(me.uid);
+  const seen = useNoticeState(me.uid);
+  const [since, setSince] = useState<number | null>(null);
+  if (seen && since === null) setSince(seen.board);
+  const readTopics = seen?.readTopics ?? {};
+  const isNew = (topic: TopicDoc) => since !== null && isNewTopic(topic, me.uid, since, readTopics);
 
   useEffect(() => {
+    if (since === null) return;
     const latest = Math.max(0, ...(topics.data ?? []).map((t) => t.lastPostedAt?.toMillis() ?? 0));
-    if (latest > 0) markSeen(me.uid, 'board', latest);
-  }, [topics.data, me.uid]);
+    if (latest > 0) void markSeen(db, me.uid, 'board', latest).catch(() => {});
+  }, [topics.data, me.uid, since]);
 
   if (topics.isPending) return <Loading />;
   if (topics.isError) return <LoadError />;
@@ -46,9 +50,9 @@ export function BoardPage() {
           {topics.data.map((topic) => (
             <li key={topic.id}>
               <Link to={`/board/${topic.id}`} className="card card-link">
-                {(topic.lastReplyId || isNewTopic(topic, me.uid, since, readTopics)) && (
+                {(topic.lastReplyId || isNew(topic)) && (
                   <div className="badges">
-                    {isNewTopic(topic, me.uid, since, readTopics) && <span className="badge badge-new">新着</span>}
+                    {isNew(topic) && <span className="badge badge-new">新着</span>}
                     {topic.lastReplyId && <span className="badge">返信あり</span>}
                   </div>
                 )}
