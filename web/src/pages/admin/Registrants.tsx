@@ -6,7 +6,9 @@ import { LoadError } from '@/components/Status';
 import { setAttendance, type Attendance } from '@/lib/attendance';
 import { db } from '@/lib/firebase';
 import { formatDateTime } from '@/lib/format';
-import { listRegistrations, type Registration } from '@/lib/registrations';
+import { useHealAttendees } from '@/components/useHealAttendees';
+import { eventKeys } from '@/lib/eventKeys';
+import { listAttendees, listRegistrations, type Registration } from '@/lib/registrations';
 import { adminEventsKey } from './adminEventsKey';
 
 /** 出欠の集計（AttendancePage）のキャッシュのキー。出欠を付けたら読み直す */
@@ -15,6 +17,9 @@ export const attendanceKey = ['admin', 'attendance'] as const;
 export function Registrants({ eventId }: { eventId: string }) {
   const key = [...adminEventsKey, eventId, 'registrations'];
   const regs = useQuery({ queryKey: key, queryFn: () => listRegistrations(db, eventId) });
+  // メンバーに見せる参加者の一覧に、抜けている人がいれば足す
+  const attendees = useQuery({ queryKey: eventKeys.attendees(eventId), queryFn: () => listAttendees(db, eventId) });
+  useHealAttendees(eventId, regs.data, attendees.data);
 
   if (regs.isPending) return <section className="card" aria-busy="true"><div className="skeleton" style={{ height: 60 }} /></section>;
   if (regs.isError) return <LoadError />;

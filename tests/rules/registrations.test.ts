@@ -31,6 +31,7 @@ import type { Member, Role } from '../../web/src/lib/membership';
 import {
   cancelRegistration,
   getMyRegistration,
+  addMissingAttendees,
   listAttendees,
   listMyRegistrations,
   listRegistrations,
@@ -507,6 +508,34 @@ describe('参加者の一覧（attendees）', () => {
     await seedEvent('ev');
     await seedRegistration('ev', 'alice');
     await assertSucceeds(cancelRegistration(userDb('alice'), 'ev', 'alice'));
+  });
+
+  it('一覧にない前からの申込は、本人が自分の分を、管理者が全員の分を足せる。コメントは写さない', async () => {
+    await seedEvent('ev');
+    await seedRegistration('ev', 'alice');
+    await seedRegistration('ev', 'owner');
+    const regs = await listRegistrations(userDb('admin'), 'ev');
+    const mine = regs.filter((r) => r.uid === 'alice');
+    // ほかの人の分は足せない
+    await assertFails(addMissingAttendees(userDb('bob'), 'ev', mine, new Set()));
+    await assertSucceeds(addMissingAttendees(userDb('alice'), 'ev', mine, new Set()));
+    // 管理者は、特権管理者の分も含めて足せる
+    expect(await assertSucceeds(addMissingAttendees(userDb('admin'), 'ev', regs, new Set(['alice'])))).toBe(1);
+    const list = await listAttendees(userDb('bob'), 'ev');
+    expect(list.map((a) => a.uid).sort()).toEqual(['alice', 'owner']);
+    expect(list.every((a) => a.comment === undefined)).toBe(true);
+  });
+
+  it('足すときに、申込と違うニックネームやコメントは書けない。申込がなければ足せない', async () => {
+    await seedEvent('ev');
+    await seedRegistration('ev', 'alice');
+    const reg = (await listRegistrations(userDb('admin'), 'ev'))[0];
+    const ref = doc(userDb('alice'), 'events', 'ev', 'attendees', 'alice');
+    await assertFails(setDoc(ref, { uid: 'alice', nickname: '別の名前', createdAt: reg.createdAt }));
+    await assertFails(setDoc(ref, { uid: 'alice', nickname: reg.nickname, createdAt: reg.createdAt, comment: 'x' }));
+    await assertFails(
+      setDoc(doc(userDb('bob'), 'events', 'ev', 'attendees', 'bob'), { uid: 'bob', nickname: 'bob', createdAt: reg.createdAt }),
+    );
   });
 
   it('名前を変えると、開始前のイベントの参加者の一覧のニックネームもそろう', async () => {
