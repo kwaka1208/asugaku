@@ -13,6 +13,7 @@ import { isPermissionDenied } from '@/lib/errors';
 import { copyForm, emptyEventForm, eventToForm, formToInput, withStartAt, type EventFormValues } from '@/lib/eventForm';
 import {
   ONLINE_VENUE,
+  checkLabelOf,
   createEvent,
   deleteEvent,
   getEvent,
@@ -180,7 +181,7 @@ function EventForm({
           「{copiedFrom}」を複製しました。日時は、同じ曜日・時刻のまま、これから先のいちばん近い週にしてあります。下書きになっているので、内容を確かめてから公開してください。
         </p>
       )}
-      {event && <Registrants eventId={event.id} />}
+      {event && <Registrants eventId={event.id} checkLabel={checkLabelOf(event)} />}
       {event && <Waitlist event={event} />}
       <form className="card" onSubmit={handleSubmit} noValidate aria-labelledby={`${formId}-title`}>
         <h2 className="card-title" id={`${formId}-title`}>
@@ -233,6 +234,13 @@ function EventForm({
           help="オンラインのときに入れます。URL やミーティング ID、パスコードなど。申し込んだ人だけに表示し、受付とリマインドのメールにも載せます。決まっていなければ空のままでかまいません。"
         />
         <CapacityField value={values.capacity} onChange={set('capacity')} />
+        <TextField
+          label="印を付ける欄の名前"
+          value={values.checkLabel}
+          onChange={set('checkLabel')}
+          maxLength={LIMITS.eventCheckLabel}
+          help="申込者の一覧に、人ごとに印を付けるボタンを出します（例：集金、同意書、資料の受け取り）。空なら「集金」になります。名簿の印刷と CSV の欄の名前にもなります。"
+        />
         <TextField
           label="本文"
           value={values.body}

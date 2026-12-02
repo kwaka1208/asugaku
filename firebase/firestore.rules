@@ -577,9 +577,9 @@ service cloud.firestore {
       // メンバーが一覧を読むときは where('published', '==', true) で絞り込む（ルールが通るように）
       allow read: if isAdmin() || (isMember() && resource.data.published == true);
 
-      // 申込数（registrationCount）は 0 から始める。中止（cancelled）はなくてもよい
+      // 申込数（registrationCount）は 0 から始める。中止（cancelled）と印を付ける欄の名前（checkLabel）はなくてもよい
       allow create: if isAdmin()
-        && request.resource.data.keys().hasOnly(eventKeys().concat(['cancelled']))
+        && request.resource.data.keys().hasOnly(eventKeys().concat(['cancelled', 'checkLabel']))
         && request.resource.data.keys().hasAll(eventKeys())
         && validEvent(request.resource.data)
         && request.resource.data.registrationCount == 0
@@ -667,12 +667,13 @@ service cloud.firestore {
 
       function editableEventKeys() {
         return ['title', 'body', 'startAt', 'endAt', 'deadlineAt', 'venue', 'address', 'online', 'capacity',
-          'published', 'cancelled', 'updatedAt'];
+          'published', 'cancelled', 'checkLabel', 'updatedAt'];
       }
 
       // 締切は開始日時まで。定員は null（定員なし）か 1〜10000。
       // オンライン（online）のときは、会場は「オンライン」、住所は空。online がない古いイベントは、会場で開くものとみなす。
-      // 中止（cancelled）がない古いイベントは、中止にしていないものとみなす
+      // 中止（cancelled）がない古いイベントは、中止にしていないものとみなす。
+      // 印を付ける欄の名前（checkLabel）は 20 文字まで。空か、ない古いイベントは「集金」として表示する
       function validEvent(d) {
         return text(d.title, 1, 100)
           && text(d.body, 0, 10000)
@@ -687,7 +688,8 @@ service cloud.firestore {
           && (d.get('online', false) == false || (d.venue == 'オンライン' && d.address == ''))
           && (d.capacity == null || (d.capacity is int && d.capacity >= 1 && d.capacity <= 10000))
           && d.published is bool
-          && d.get('cancelled', false) is bool;
+          && d.get('cancelled', false) is bool
+          && text(d.get('checkLabel', ''), 0, 20);
       }
 
       // ----------------------------------------------------------------
@@ -879,7 +881,7 @@ service cloud.firestore {
           && request.resource.data.email == ''
           && !('comment' in request.resource.data);
 
-        // 管理者が出欠（attended：出席は true、欠席は false。消すと未確認）と、参加費の集金（paid：集金済みは true。消すとまだ）を付ける。
+        // 管理者が出欠（attended：出席は true、欠席は false。消すと未確認）と、イベントごとに名前を決めた欄の印（paid：付けたら true。消すとまだ。名前を決めていなければ「集金」。古くは集金だけに使っていたので、この名前のまま）を付ける。
         // ほかの項目は変えられない
         allow update: if isAdmin()
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['attended', 'paid'])

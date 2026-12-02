@@ -24,6 +24,13 @@ describe('名簿', () => {
     expect(lines[2]).toBe('2,鈴木 一郎,いちろう,ichiro@example.com,,,未確認,');
   });
 
+  it('印の欄の見出しは、イベントで決めた名前にする', () => {
+    const csv = rosterCsv([reg({ paid: true })], '同意書');
+    const lines = csv.replace(/^\uFEFF/, '').trimEnd().split('\r\n');
+    expect(lines[0].endsWith(',出欠,同意書')).toBe(true);
+    expect(lines[1].endsWith(',済み')).toBe(true);
+  });
+
   it('表計算ソフトで式として動かないようにする', () => {
     const csv = rosterCsv([reg({ comment: '=1+1' })]);
     expect(csv).toContain(",'=1+1,");

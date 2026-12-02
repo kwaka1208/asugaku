@@ -19,6 +19,7 @@ import {
   type Firestore,
 } from 'firebase/firestore';
 import {
+  checkLabelOf,
   createEvent,
   deleteEvent,
   getEvent,
@@ -304,6 +305,15 @@ describe('編集', () => {
     expect(event?.title).toBe('新しいタイトル');
     expect(event?.published).toBe(false);
     expect(event?.registrationCount).toBe(5);
+  });
+
+  it('印を付ける欄の名前は、ない古いイベントにも付けられ、20 文字まで。空なら「集金」として読む', async () => {
+    expect(checkLabelOf((await getEvent(userDb('admin'), 'ev'))!)).toBe('集金');
+    await assertSucceeds(updateEvent(userDb('admin'), 'ev', { ...INPUT, checkLabel: '同意書' }));
+    expect(checkLabelOf((await getEvent(userDb('admin'), 'ev'))!)).toBe('同意書');
+    await assertFails(updateEvent(userDb('admin'), 'ev', { ...INPUT, checkLabel: 'あ'.repeat(21) }));
+    await assertSucceeds(updateEvent(userDb('admin'), 'ev', { ...INPUT, checkLabel: '' }));
+    expect(checkLabelOf((await getEvent(userDb('admin'), 'ev'))!)).toBe('集金');
   });
 
   it('管理者は中止にでき、元にも戻せる。申込数は変わらない', async () => {

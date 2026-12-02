@@ -1686,7 +1686,7 @@ img.avatar {
   font-weight: 700;
 }
 
-/* 参加費の集金済みの印（押してある状態） */
+/* 申込者に付ける印（押してある状態） */
 .button-secondary[aria-pressed='true'] {
   background: var(--accent);
   border-color: var(--accent);

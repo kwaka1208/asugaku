@@ -92,6 +92,14 @@ describe('フォームの値を保存する値にする', () => {
   it('文字数の上限を超えると受け付けない', () => {
     expect(errorsOf({ ...valid, title: 'あ'.repeat(101) })).toHaveLength(1);
     expect(errorsOf({ ...valid, address: 'あ'.repeat(201) })).toHaveLength(1);
+    expect(errorsOf({ ...valid, checkLabel: 'あ'.repeat(21) })).toHaveLength(1);
+  });
+
+  it('印を付ける欄の名前は、前後の空白を除く。空でもよい', () => {
+    const named = formToInput({ ...valid, checkLabel: ' 同意書 ' });
+    expect(named.ok && named.input.checkLabel).toBe('同意書');
+    const empty = formToInput(valid);
+    expect(empty.ok && empty.input.checkLabel).toBe('');
   });
 });
 
