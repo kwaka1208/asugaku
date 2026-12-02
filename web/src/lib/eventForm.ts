@@ -141,3 +141,23 @@ export function formToInput(values: EventFormValues, registrationCount = 0): Eve
     },
   };
 }
+
+/** 開始日時を選んだときに入れる時刻 */
+export const DEFAULT_START_TIME = '12:00';
+/** 終了日時が空のとき、開始日時の何時間後を入れるか */
+export const DEFAULT_DURATION_HOURS = 2;
+
+/**
+ * 開始日時を変えたときのフォームの値。
+ * 空の状態から日付を選んだときは、時刻を 12:00 にする（ブラウザが今の時刻などを入れるため）。
+ * 終了日時がまだ空なら、開始日時の 2 時間後を入れる。終了日時を入れてあれば変えない
+ */
+export function withStartAt(values: EventFormValues, next: string): EventFormValues {
+  const startAt = !values.startAt && next ? next.replace(/T.*$/, `T${DEFAULT_START_TIME}`) : next;
+  const start = fromLocalInput(startAt);
+  const endAt =
+    !values.endAt && start
+      ? toLocalInput(new Date(start.getTime() + DEFAULT_DURATION_HOURS * 60 * 60 * 1000))
+      : values.endAt;
+  return { ...values, startAt, endAt };
+}

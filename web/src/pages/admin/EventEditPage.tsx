@@ -8,7 +8,7 @@ import { Loading, LoadError } from '@/components/Status';
 import { TextField } from '@/components/TextField';
 import { announcementMail, announcementRecipients, eventPageUrl } from '@/lib/announce';
 import { isPermissionDenied } from '@/lib/errors';
-import { emptyEventForm, eventToForm, formToInput, type EventFormValues } from '@/lib/eventForm';
+import { emptyEventForm, eventToForm, formToInput, withStartAt, type EventFormValues } from '@/lib/eventForm';
 import {
   ONLINE_VENUE,
   createEvent,
@@ -134,7 +134,12 @@ function EventForm({ event, onlineAccess = '' }: { event: EventDoc | null; onlin
         {event && <p className="help">申込：{registrationCount} 人。定員は、申込数より少なくできません。</p>}
 
         <TextField label="タイトル" value={values.title} onChange={set('title')} maxLength={LIMITS.eventTitle} required />
-        <DateTimeField label="開始日時" value={values.startAt} onChange={set('startAt')} required />
+        <DateTimeField
+          label="開始日時"
+          value={values.startAt}
+          onChange={(value) => setValues((v) => withStartAt(v, value))}
+          required
+        />
         <DateTimeField label="終了日時" value={values.endAt} onChange={set('endAt')} required />
         <DateTimeField
           label="申込の締切"
@@ -144,7 +149,7 @@ function EventForm({ event, onlineAccess = '' }: { event: EventDoc | null; onlin
         />
         <label className="checkbox">
           <input type="checkbox" checked={values.online} onChange={(e) => set('online')(e.target.checked)} />
-          <span>オンラインで開く</span>
+          <span>オンラインで開催</span>
         </label>
         <TextField
           label="会場"
