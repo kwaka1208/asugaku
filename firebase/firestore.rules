@@ -630,6 +630,45 @@ service cloud.firestore {
       }
 
       // ----------------------------------------------------------------
+      // events/{eventId}/attendees/{uid}：参加者の一覧（ドキュメント ID は申込者の uid）。
+      // 申込（registrations）には本名とメールアドレスがあり、メンバーには見せられないので、
+      // メンバーに見せてよいもの（ニックネームとコメント）だけをここに写す。申込・キャンセルと同じ書き込みで作り・消す。
+      // ずれたとき（この機能より前の申込、新しい uid への引き継ぎなど）は、毎時の Actions がそろえる
+      // ----------------------------------------------------------------
+      match /attendees/{uid} {
+        // 公開中のイベントはメンバー全員が、下書きは管理者が読める
+        allow read: if isAdmin() || (isMember() && get(eventPath(eventId)).data.published == true);
+
+        // 本人が申し込むときに、同じ書き込みで作る。ニックネームとコメントは、申込と同じでなければならない
+        allow create: if signedIn()
+          && request.auth.uid == uid
+          && !exists(registrationPath(eventId, uid))
+          && existsAfter(registrationPath(eventId, uid))
+          && request.resource.data.keys().hasOnly(['uid', 'nickname', 'comment', 'createdAt'])
+          && request.resource.data.keys().hasAll(['uid', 'nickname', 'createdAt'])
+          && request.resource.data.uid == uid
+          && request.resource.data.nickname == getAfter(registrationPath(eventId, uid)).data.nickname
+          && request.resource.data.get('comment', null) == getAfter(registrationPath(eventId, uid)).data.get('comment', null)
+          && request.resource.data.createdAt == request.time;
+
+        // 本人がキャンセルするときに、同じ書き込みで消す
+        allow delete: if signedIn()
+          && request.auth.uid == uid
+          && exists(registrationPath(eventId, uid))
+          && !existsAfter(registrationPath(eventId, uid));
+
+        // 本人が名前を変えたとき、開始前のイベントのニックネームをそろえる（申込の写しと同じ書き込みで）
+        allow update: if signedIn()
+          && request.auth.uid == uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nickname'])
+          && request.time < get(eventPath(eventId)).data.startAt
+          && request.resource.data.nickname == getAfter(memberPath(uid)).data.nickname;
+
+        // 取り込み
+        allow write: if importing();
+      }
+
+      // ----------------------------------------------------------------
       // events/{eventId}/registrations/{uid}：イベントへの申込（ドキュメント ID は申込者の uid）
       // ----------------------------------------------------------------
       match /registrations/{uid} {

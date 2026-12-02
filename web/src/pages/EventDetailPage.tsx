@@ -7,6 +7,7 @@ import { EventBadge } from '@/components/EventBadge';
 import { Markdown } from '@/components/Markdown';
 import { PostBody } from '@/components/PostBody';
 import { useMember } from '@/components/RequireMember';
+import { Avatar } from '@/components/Avatar';
 import { Loading, LoadError } from '@/components/Status';
 import { TextField } from '@/components/TextField';
 import { isPermissionDenied } from '@/lib/errors';
@@ -14,11 +15,14 @@ import { eventKeys } from '@/lib/eventKeys';
 import { getEvent, getOnlineAccess, type EventDoc } from '@/lib/events';
 import { db } from '@/lib/firebase';
 import { formatDateTime, formatEventDate } from '@/lib/format';
+import { listDirectory } from '@/lib/directory';
+import { directoryKeys } from '@/lib/directoryKeys';
 import { isAdminRole, type Member } from '@/lib/membership';
 import { LIMITS } from '@/lib/limits';
 import {
   cancelRegistration,
   getMyRegistration,
+  listAttendees,
   register,
   registrationStatus,
   type Registration,
@@ -110,6 +114,8 @@ function EventDetail({ event, registration, me }: { event: EventDoc; registratio
 
         <RegistrationPanel event={event} status={status} me={me} comment={registration?.comment} />
 
+        {event.published && <Attendees eventId={event.id} me={me} />}
+
         {event.body && <Markdown text={event.body} />}
 
         {isAdminRole(me.role) && (
@@ -191,7 +197,7 @@ function RegistrationPanel({ event, status, me, comment }: RegistrationPanelProp
             disabled={busy}
             multiline
             rows={3}
-            help={`管理者への連絡などがあれば書いてください（任意。${LIMITS.registrationComment} 文字まで）。管理者だけが読めます。`}
+            help={`ひとことや、連絡があれば書いてください（任意。${LIMITS.registrationComment} 文字まで）。コメントは参加者の一覧に出て、メンバー全員が見られます。`}
           />
           <button type="button" className="button-primary" disabled={busy} onClick={() => apply.mutate()}>
             申し込む
@@ -242,5 +248,42 @@ function MyComment({ comment }: { comment: string }) {
       <dt>コメント</dt>
       <dd className="pre-wrap">{comment}</dd>
     </dl>
+  );
+}
+
+/** 参加者の一覧（メンバー全員が見られる）。ニックネーム、プロフィール画像、コメントを、申し込んだ順に出す */
+function Attendees({ eventId, me }: { eventId: string; me: Member }) {
+  const attendees = useQuery({ queryKey: eventKeys.attendees(eventId), queryFn: () => listAttendees(db, eventId) });
+  // 画像はメンバー一覧から取る（ない人は頭文字）
+  const directory = useQuery({ queryKey: directoryKeys.list, queryFn: () => listDirectory(db) });
+  const photos = new Map((directory.data ?? []).map((e) => [e.uid, e.photo]));
+
+  if (attendees.isPending) return null;
+  if (attendees.isError) return <LoadError />;
+
+  return (
+    <section className="card stack" aria-labelledby="attendees-title">
+      <h2 className="card-title" id="attendees-title">
+        参加者（{attendees.data.length} 人）
+      </h2>
+      {attendees.data.length === 0 ? (
+        <p>まだ申し込んだ人はいません。</p>
+      ) : (
+        <ul className="attendees">
+          {attendees.data.map((a) => (
+            <li key={a.uid} className="attendee">
+              <Avatar nickname={a.nickname} photo={photos.get(a.uid) || undefined} size={36} />
+              <div className="attendee-body">
+                <div className="attendee-name">
+                  {a.nickname}
+                  {a.uid === me.uid && <span className="badge badge-self">あなた</span>}
+                </div>
+                {a.comment && <p className="attendee-comment pre-wrap">{a.comment}</p>}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }

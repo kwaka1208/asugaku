@@ -1,5 +1,5 @@
 // イベントへの申込（events/{eventId}/registrations/{uid}）の読み書き。
-// 申込とキャンセルは、申込のドキュメントと申込数（registrationCount）の ±1 を 1 回の書き込みで行う。
+// 申込とキャンセルは、申込のドキュメントと申込数（registrationCount）の ±1、参加者の一覧（attendees）を 1 回の書き込みで行う。
 // 申込数は increment で変えるので、同時に申し込んでも片方が誤って失敗しない。定員はルールが確かめる。
 import {
   collection,
@@ -44,6 +44,25 @@ function registrationRef(db: Firestore, eventId: string, uid: string) {
   return doc(db, 'events', eventId, 'registrations', uid);
 }
 
+export function attendeeRef(db: Firestore, eventId: string, uid: string) {
+  return doc(db, 'events', eventId, 'attendees', uid);
+}
+
+/** 参加者の一覧に出す 1 人（メンバーに見せてよいものだけ） */
+export interface Attendee {
+  uid: string;
+  nickname: string;
+  /** 申し込むときに書いたコメント。書かなかったときはない */
+  comment?: string;
+  createdAt: Timestamp | null;
+}
+
+/** イベントの参加者を、申し込んだ順に返す（公開中のイベントはメンバー全員が読める） */
+export async function listAttendees(db: Firestore, eventId: string): Promise<Attendee[]> {
+  const snap = await getDocs(query(collection(db, 'events', eventId, 'attendees'), orderBy('createdAt', 'asc')));
+  return snap.docs.map((d) => d.data() as Attendee);
+}
+
 /** 自分の申込を返す。申し込んでいなければ null */
 export async function getMyRegistration(db: Firestore, eventId: string, uid: string): Promise<Registration | null> {
   const snap = await getDoc(registrationRef(db, eventId, uid));
@@ -65,6 +84,13 @@ export async function register(db: Firestore, eventId: string, member: Member, c
     createdAt: serverTimestamp(),
     ...(trimmed ? { comment: trimmed } : {}),
   });
+  // 参加者の一覧に、ニックネームとコメントだけを写す（ルールで申込と同じかを確かめる）
+  batch.set(attendeeRef(db, eventId, member.uid), {
+    uid: member.uid,
+    nickname: member.nickname,
+    createdAt: serverTimestamp(),
+    ...(trimmed ? { comment: trimmed } : {}),
+  });
   batch.update(eventRef(db, eventId), { registrationCount: increment(1) });
   await batch.commit();
 }
@@ -73,6 +99,7 @@ export async function register(db: Firestore, eventId: string, member: Member, c
 export async function cancelRegistration(db: Firestore, eventId: string, uid: string): Promise<void> {
   const batch = writeBatch(db);
   batch.delete(registrationRef(db, eventId, uid));
+  batch.delete(attendeeRef(db, eventId, uid));
   batch.update(eventRef(db, eventId), { registrationCount: increment(-1) });
   await batch.commit();
 }

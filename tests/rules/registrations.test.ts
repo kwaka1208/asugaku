@@ -25,11 +25,13 @@ import {
 import { listAllRegistrations, setAttendance } from '../../web/src/lib/attendance';
 import { getEvent } from '../../web/src/lib/events';
 import { LIMITS } from '../../web/src/lib/limits';
+import { updateProfile } from '../../web/src/lib/membership';
 import { listNewRegistrations } from '../../web/src/lib/notices';
 import type { Member, Role } from '../../web/src/lib/membership';
 import {
   cancelRegistration,
   getMyRegistration,
+  listAttendees,
   listMyRegistrations,
   listRegistrations,
   register,
@@ -426,5 +428,98 @@ describe('出欠', () => {
     const all = await assertSucceeds(listAllRegistrations(userDb('admin')));
     expect(all.map((r) => r.uid).sort()).toEqual(['alice', 'bob']);
     await assertFails(listAllRegistrations(userDb('alice')));
+  });
+});
+
+describe('参加者の一覧（attendees）', () => {
+  async function attendee(uid: string) {
+    let data: Record<string, unknown> | undefined;
+    await seed(async (db) => {
+      data = (await getDoc(doc(db, 'events', 'ev', 'attendees', uid))).data();
+    });
+    return data;
+  }
+
+  it('申し込むと、ニックネームとコメントだけが参加者の一覧に入り、メンバー全員が読める', async () => {
+    await seedEvent('ev');
+    await register(userDb('alice'), 'ev', memberOf('alice'), 'よろしくお願いします');
+    const list = await assertSucceeds(listAttendees(userDb('bob'), 'ev'));
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({ uid: 'alice', nickname: 'alice', comment: 'よろしくお願いします' });
+    expect(Object.keys(list[0]).sort()).toEqual(['comment', 'createdAt', 'nickname', 'uid']);
+  });
+
+  it('下書きのイベントの参加者は、メンバーには読めない（管理者は読める）', async () => {
+    await seedEvent('ev', { published: false });
+    await assertFails(listAttendees(userDb('bob'), 'ev'));
+    await assertSucceeds(listAttendees(userDb('admin'), 'ev'));
+  });
+
+  it('メンバーでない人は読めない', async () => {
+    await seedEvent('ev');
+    await assertFails(listAttendees(userDb('stranger'), 'ev'));
+  });
+
+  it('申込なしに作ったり、申込と違うニックネーム・コメントで作ったりはできない', async () => {
+    await seedEvent('ev');
+    const ref = doc(userDb('alice'), 'events', 'ev', 'attendees', 'alice');
+    await assertFails(setDoc(ref, { uid: 'alice', nickname: 'alice', createdAt: serverTimestamp() }));
+
+    const db = userDb('alice');
+    const tryRegister = (att: Record<string, unknown>) => {
+      const batch = writeBatch(db);
+      batch.set(doc(db, 'events', 'ev', 'registrations', 'alice'), {
+        uid: 'alice',
+        realName: 'alice 本名',
+        nickname: 'alice',
+        email: 'alice@example.com',
+        createdAt: serverTimestamp(),
+        comment: '本当のコメント',
+      });
+      batch.set(doc(db, 'events', 'ev', 'attendees', 'alice'), { uid: 'alice', createdAt: serverTimestamp(), ...att });
+      batch.update(doc(db, 'events', 'ev'), { registrationCount: increment(1) });
+      return batch.commit();
+    };
+    await assertFails(tryRegister({ nickname: '別の名前', comment: '本当のコメント' }));
+    await assertFails(tryRegister({ nickname: 'alice', comment: '別のコメント' }));
+    await assertFails(tryRegister({ nickname: 'alice' }));
+    await assertFails(tryRegister({ nickname: 'alice', comment: '本当のコメント', email: 'alice@example.com' }));
+    await assertSucceeds(tryRegister({ nickname: 'alice', comment: '本当のコメント' }));
+  });
+
+  it('ほかの人の分は作れない', async () => {
+    await seedEvent('ev');
+    await seedRegistration('ev', 'bob');
+    await assertFails(
+      setDoc(doc(userDb('alice'), 'events', 'ev', 'attendees', 'bob'), { uid: 'bob', nickname: 'bob', createdAt: serverTimestamp() }),
+    );
+  });
+
+  it('キャンセルすると、同じ書き込みで消える。申込を残したまま消すことはできない', async () => {
+    await seedEvent('ev');
+    await register(userDb('alice'), 'ev', memberOf('alice'));
+    await assertFails(deleteDoc(doc(userDb('alice'), 'events', 'ev', 'attendees', 'alice')));
+    await assertSucceeds(cancelRegistration(userDb('alice'), 'ev', 'alice'));
+    expect(await attendee('alice')).toBeUndefined();
+  });
+
+  it('この機能より前の申込（参加者の一覧がない）も、キャンセルできる', async () => {
+    await seedEvent('ev');
+    await seedRegistration('ev', 'alice');
+    await assertSucceeds(cancelRegistration(userDb('alice'), 'ev', 'alice'));
+  });
+
+  it('名前を変えると、開始前のイベントの参加者の一覧のニックネームもそろう', async () => {
+    await seedEvent('ev');
+    await seedEvent('old');
+    await seedMember('alice', 'member');
+    await register(userDb('alice'), 'ev', memberOf('alice'));
+    // 参加者の一覧がまだない申込も、ふつうに名前をそろえられる
+    await seedRegistration('old', 'alice');
+    await assertSucceeds(updateProfile(userDb('alice'), 'alice', { realName: '新しい本名', nickname: 'ありす' }, ['ev', 'old']));
+    expect((await attendee('alice'))?.nickname).toBe('ありす');
+    await assertFails(
+      updateDoc(doc(userDb('bob'), 'events', 'ev', 'attendees', 'alice'), { nickname: 'ありす' }),
+    );
   });
 });
