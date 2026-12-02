@@ -779,6 +779,12 @@ input[type='radio'] {
     margin: 0;
   }
 }
+/* イベントの情報の枠の最後に置く説明。上の項目と線で分ける */
+.event-body {
+  margin-top: 20px;
+  padding-top: 20px;
+  border-top: 1px solid var(--border);
+}
 .pre-wrap {
   white-space: pre-wrap;
 }

@@ -90,35 +90,37 @@ function EventDetail({ event, registration, me }: { event: EventDoc; registratio
           <EventBadge status={status} />
         </div>
         <h1>{event.title}</h1>
-        <dl className="summary card">
-          <dt>日時</dt>
-          <dd>{formatEventDate(start, event.endAt.toDate())}</dd>
-          <dt>会場</dt>
-          <dd>
-            {event.venue}
-            {event.address && <span className="address">{event.address}</span>}
-          </dd>
-          {event.online && (
-            <>
-              <dt>接続先</dt>
-              <dd>
-                <OnlineAccess event={event} canRead={registered || isAdminRole(me.role)} uid={me.uid} />
-              </dd>
-            </>
-          )}
-          <dt>定員</dt>
-          <dd>
-            {event.capacity === null ? '定員なし' : `${event.capacity} 人（残り ${remaining} 人）`}
-          </dd>
-          <dt>申込の締切</dt>
-          <dd>{deadline.getTime() === start.getTime() ? '開始日時まで' : formatDateTime(deadline)}</dd>
-        </dl>
+        <section className="card" aria-label="イベントの情報">
+          <dl className="summary">
+            <dt>日時</dt>
+            <dd>{formatEventDate(start, event.endAt.toDate())}</dd>
+            <dt>会場</dt>
+            <dd>
+              {event.venue}
+              {event.address && <span className="address">{event.address}</span>}
+            </dd>
+            {event.online && (
+              <>
+                <dt>接続先</dt>
+                <dd>
+                  <OnlineAccess event={event} canRead={registered || isAdminRole(me.role)} uid={me.uid} />
+                </dd>
+              </>
+            )}
+            <dt>定員</dt>
+            <dd>
+              {event.capacity === null ? '定員なし' : `${event.capacity} 人（残り ${remaining} 人）`}
+            </dd>
+            <dt>申込の締切</dt>
+            <dd>{deadline.getTime() === start.getTime() ? '開始日時まで' : formatDateTime(deadline)}</dd>
+          </dl>
+          {/* 説明は、日時や会場の下、同じ枠の最後に置く */}
+          {event.body && <Markdown text={event.body} className="event-body" />}
+        </section>
 
         <RegistrationPanel event={event} status={status} me={me} comment={registration?.comment} />
 
         {event.published && <Attendees eventId={event.id} me={me} registration={registration} />}
-
-        {event.body && <Markdown text={event.body} />}
 
         {isAdminRole(me.role) && (
           <Link to={`/admin/events/${event.id}`} className="button-secondary">
