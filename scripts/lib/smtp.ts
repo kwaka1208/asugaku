@@ -1,5 +1,7 @@
 // SMTP でメールを送る（nodemailer）。設定は環境変数から読む（Actions では Secrets と Variables で渡す）。
-//   SMTP_USER / SMTP_PASSWORD  必須。差出人のアドレスは SMTP_USER
+//   SMTP_USER / SMTP_PASSWORD  必須。SMTP サーバーにログインするアカウントとパスワード
+//   SMTP_FROM                  省略可。差出人のアドレス。省略すると SMTP_USER
+//                              （Gmail でエイリアスにするときは、「他のアドレスからメールを送信」に登録しておく）
 //   SMTP_HOST / SMTP_PORT      省略時は smtp.gmail.com / 465
 //   REPLY_TO                   省略可。返信先
 // 差出人の表示名はグループ名にする。
@@ -10,6 +12,8 @@ import type { Recipient, SendMail } from './notify';
 export interface SmtpSettings {
   user: string;
   password: string;
+  /** 差出人のアドレス */
+  from: string;
   host: string;
   port: number;
   replyTo?: string;
@@ -21,7 +25,9 @@ export function smtpSettings(env = process.env): SmtpSettings {
   if (!user || !password) throw new Error('環境変数 SMTP_USER と SMTP_PASSWORD を設定してください');
   const port = Number(env.SMTP_PORT || 465);
   if (!Number.isInteger(port) || port <= 0) throw new Error('環境変数 SMTP_PORT はポート番号で指定してください');
-  return { user, password, host: env.SMTP_HOST || 'smtp.gmail.com', port, replyTo: env.REPLY_TO || undefined };
+  const from = env.SMTP_FROM?.trim() || user;
+  if (!/^[^\s@]+@[^\s@]+$/.test(from)) throw new Error('環境変数 SMTP_FROM はメールアドレスで指定してください');
+  return { user, password, from, host: env.SMTP_HOST || 'smtp.gmail.com', port, replyTo: env.REPLY_TO || undefined };
 }
 
 export function createSender(settings: SmtpSettings, fromName: string): { send: SendMail; close: () => void } {
@@ -31,7 +37,7 @@ export function createSender(settings: SmtpSettings, fromName: string): { send: 
     secure: settings.port === 465, // 465 は最初から TLS、587 などは STARTTLS
     auth: { user: settings.user, pass: settings.password },
   });
-  const from = { name: fromName, address: settings.user };
+  const from = { name: fromName, address: settings.from };
 
   const send = async (to: Recipient, mail: Mail) => {
     await transport.sendMail({
