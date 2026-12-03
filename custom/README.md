@@ -10,7 +10,7 @@
 | `favicon.png` | ホーム画面に追加したときのアイコン（512×512） |
 | `favicon-touch.svg` | `favicon.png` の元データ（公開はしない）。Chrome などで開いて PNG に書き出す |
 
-置き方と、URL で指定するやり方は、README の「SNS での見え方（OGP）」を見てください。
+置き方と、URL で指定するやり方は、[メールと運用](../docs/operations.md)の「SNS での見え方（OGP）」を見てください。
 
 ## OGP 画像を直すとき
 
