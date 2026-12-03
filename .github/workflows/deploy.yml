@@ -39,9 +39,9 @@ jobs:
             echo "ready=false" >> "$GITHUB_OUTPUT"
             list=$(printf '%s、' "${missing[@]}")
             list=${list%、}
-            echo "::warning::${list} が登録されていないため、デプロイしませんでした。README のセットアップ手順を確かめてください"
+            echo "::warning::${list} が登録されていないため、デプロイしませんでした。セットアップの手順（docs/setup.md）を確かめてください"
             echo "### セットアップが終わっていないため、デプロイしませんでした" >> "$GITHUB_STEP_SUMMARY"
-            echo "登録されていないもの：${list}。登録すると、次の push からデプロイします。README のセットアップ手順を確かめてください。" >> "$GITHUB_STEP_SUMMARY"
+            echo "登録されていないもの：${list}。登録すると、次の push からデプロイします。セットアップの手順（docs/setup.md）を確かめてください。" >> "$GITHUB_STEP_SUMMARY"
           fi
 
   build:

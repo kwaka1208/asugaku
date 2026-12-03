@@ -115,13 +115,20 @@ export default defineConfig({
   plugins: [react(), ogp(), favicon(), spaFallback()],
   define: { __APP_VERSION__: JSON.stringify(appVersion()) },
   resolve: {
-    alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
+    alias: [
+      { find: '@', replacement: fileURLToPath(new URL('./src', import.meta.url)) },
+      // 画面では、Firestore の軽量版（lite）を使う。リアルタイムの購読やオフラインのキャッシュがないかわりに、ずっと小さい。
+      // ソースは 'firebase/firestore' から読み込んだまま（ルールのテストは、エミュレーター用の通常版の Firestore を渡すため）。
+      // lite にない関数（onSnapshot など）を使うと、ビルドがエラーで止まる
+      { find: /^firebase\/firestore$/, replacement: 'firebase/firestore/lite' },
+    ],
   },
   build: {
     outDir,
     emptyOutDir: true,
-    // 画面はページごとに分けて読み込む（web/src/main.tsx）。最も大きいのは Firebase の SDK（Auth と Firestore で
-    // 約 680KB）で、トップページでも使うため分けられない。それ以外の塊が大きくなったら気づけるよう、上限はその少し上にする
-    chunkSizeWarningLimit: 700,
+    // 画面はページごとに分けて読み込む（web/src/main.tsx）。大きいのは、React などの共通部分（約 340KB）と、
+    // Firebase の SDK（Auth と Firestore の軽量版で約 260KB）で、どちらもトップページで使うため分けられない。
+    // 塊が大きくなったら気づけるよう、上限はその少し上にする
+    chunkSizeWarningLimit: 400,
   },
 });

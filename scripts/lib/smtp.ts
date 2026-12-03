@@ -7,7 +7,7 @@
 // 差出人の表示名はグループ名にする。
 import { createTransport } from 'nodemailer';
 import type { Mail } from './messages';
-import type { Recipient, SendMail } from './notify';
+import { RecipientError, type Recipient, type SendMail } from './notify';
 
 export interface SmtpSettings {
   user: string;
@@ -30,6 +30,17 @@ export function smtpSettings(env = process.env): SmtpSettings {
   return { user, password, from, host: env.SMTP_HOST || 'smtp.gmail.com', port, replyTo: env.REPLY_TO || undefined };
 }
 
+/**
+ * nodemailer のエラーが、宛先そのものの問題か。RCPT TO を 5xx で断られた（4xx は一時的なので除く）か、宛先の形が正しくない
+ */
+export function isRecipientRejection(e: unknown): boolean {
+  if (typeof e !== 'object' || e === null) return false;
+  const err = e as { code?: string; command?: string; responseCode?: number; message?: string };
+  if (err.code !== 'EENVELOPE') return false;
+  if (err.command === 'RCPT TO') return (err.responseCode ?? 0) >= 500;
+  return err.command === 'API' && /^(Invalid recipient|No recipients defined)/.test(err.message ?? '');
+}
+
 export function createSender(settings: SmtpSettings, fromName: string): { send: SendMail; close: () => void } {
   const transport = createTransport({
     host: settings.host,
@@ -40,6 +51,14 @@ export function createSender(settings: SmtpSettings, fromName: string): { send: 
   const from = { name: fromName, address: settings.from };
 
   const send = async (to: Recipient, mail: Mail) => {
+    try {
+      await sendOne(to, mail);
+    } catch (e) {
+      if (isRecipientRejection(e)) throw new RecipientError((e as Error).message);
+      throw e;
+    }
+  };
+  const sendOne = async (to: Recipient, mail: Mail) => {
     await transport.sendMail({
       from,
       to: { name: to.name, address: to.email },

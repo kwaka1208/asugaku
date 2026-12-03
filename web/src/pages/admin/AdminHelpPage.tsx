@@ -1,5 +1,5 @@
 // 管理者向けのヘルプ（/admin/help）。管理者（特権管理者を含む）だけが見られる。
-// メンバーとしての使い方は、参加者向けのヘルプ（/help）に書く。内容は README の「使い方」と合わせる
+// メンバーとしての使い方は、参加者向けのヘルプ（/help）に書く。内容は docs/usage.md（使い方）と合わせる
 import { Link } from 'react-router';
 import applicationsImg from '@/assets/help/admin-applications.jpg';
 import boardImg from '@/assets/help/admin-board.jpg';

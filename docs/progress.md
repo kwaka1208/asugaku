@@ -31,6 +31,49 @@
 | 8-B. デプロイの切り替え（`deploy.yml`、`notify.yml`）、旧版のデータを消すワークフロー、画面ごとのコード分割 | 完了 | `4274646` |
 | 8-C. 旧版の削除、名前の整理、README・UPDATING | 完了 | このコミット |
 
+## README の分割（2026-12-04）
+
+- README が 650 行ほどになり、初めて設定する人がひるみやすかったため、利用者向けの文書を `docs/` に分けた。README には、紹介・しくみ・役割・版・更新・ライセンスと、文書の一覧を残した
+  - `docs/setup.md`（はじめる前に・セットアップ）、`docs/usage.md`（使い方）、`docs/operations.md`（メール・設定・OGP・ファビコン・運用の注意・よくあるトラブル）、`docs/development.md`（開発者向け）
+- 中身は変えていない。見出しの位置とリンク先だけを直した（README 内のアンカー、画像のパス、UPDATING.md・custom/README.md・ワークフローのメッセージ・ヘルプのコメントからの参照）
+- すべての Markdown の相対リンクとアンカーが実在することを、スクリプトで確かめた
+
+## Firestore の軽量版（2026-12-04、v1.17）
+
+- 画面のビルドでは `firebase/firestore` を `firebase/firestore/lite` に置き換える（`web/vite.config.ts` の `resolve.alias`）。ソースの import は変えない。ルールのテストは `@firebase/rules-unit-testing` が通常版の Firestore を渡すため、テストは通常版のまま動かす
+- Firebase の塊は 594KB（gzip 180KB）→ 256KB（gzip 80KB）
+- lite にないもの：`onSnapshot`（新着の知らせ `notices.ts` で使っていた）→ 開いているあいだ `NOTICE_REFETCH_MS` ごとに読み直し、自分の書き込みは書けたら手元にも反映する形にした。`getCountFromServer` → lite では `getCount`。`web/src/lib/count.ts` で、あるほうを使う
+- lite にない関数を使うとビルドが止まる。lite で画面の読み書きが動くかは `tests/lite/`（`vitest.lite.config.ts` で同じ置き換えをする）で確かめ、`npm run test:rules` の中で動かす
+- 手元で、エミュレーターと開発サーバーでログイン・グループの作成・管理画面・マイページ・掲示板を開き、エラーが出ないことを確かめた
+
+## 大きな画面の分割（2026-12-04）
+
+- 動きは変えずに、大きくなった画面を部品ごとのファイルに分けた（関数の中身はそのまま。import だけを整理した）
+  - `pages/MyPage.tsx` → `pages/me/`（`MailPrefs`・`Profile`・`Withdraw`・`MyEventList`）
+  - `pages/EventDetailPage.tsx` → `pages/event/`（`EventInfo`：地図・カレンダー・接続先、`RegistrationPanel`：申込・キャンセル待ち、`EventSocial`：参加者・話題）
+  - `pages/admin/EventEditPage.tsx` → `pages/admin/eventFields.tsx`（日時・定員の欄）、`pages/admin/EventDeleteSection.tsx`
+
+## 受け取れない宛先（2026-12-04、v1.16）
+
+- SMTP サーバーが RCPT TO を 5xx で断った、または宛先の形が正しくない失敗を `RecipientError` にする（`scripts/lib/smtp.ts` の `isRecipientRejection`）。4xx・差出人・認証・接続の失敗は今までどおり
+- `RecipientError` は連続の失敗に数えない。そのアドレスを `mailErrors/{小文字のアドレス}`（`uid`、`email`、`error`、`at`）に記録し、その回の残りと次の回から送らない（`result.skipped`。失敗にはしないので、毎時 GitHub の失敗通知が届くことはない）
+- 管理者の画面（`NotifyHealth`）に一覧と「もう一度送る」（記録を消す）を出す。ルール：管理者が読めて消せる。書くのは Admin SDK だけ
+- もうメンバーでない人の記録は、Notify が毎回消す（dryRun では消さない）
+- Gmail は存在しないアドレスでも送信時には断らず、あとで不達のメールを返すことが多い。それは拾えない（README に書いた）
+
+## 60 日ルールを空のコミットで避ける（2026-12-04、v1.15）
+
+- `notify.yml` に「60 日ルールを避ける」の手順を足した。既定のブランチの最後のコミットが 50 日より前なら、Git Data API で中身の同じ空のコミットを作り、ブランチを進める（`contents: write`）。GITHUB_TOKEN のコミットはほかのワークフローを動かさない
+- 書けない（ブランチの保護など）ときは、ログに注意を出して送信は続ける
+- ワークフローを有効にし直す処理（キープアライブ）は、念のため残した
+- README の「Notify が止まらないようにする」を書き直した
+
+## Notify の読み取りを絞る（2026-12-03、v1.14）
+
+- 受付メールとリマインド：イベントを `startAt > now` で読み、公開中かどうかは読んだあとで見る（両方で絞ると複合インデックスが要るため）。過去のイベントとその申込を毎時読まなくなった
+- 問い合わせ：`group/notify` に `inquiriesFrom` を持ち、その日時以降だけを読む。次の回の起点は、届かなかったもの（打ち切りで送らなかったものを含む）のうち最も古いもの。なければ最後に読んだもの（cutoff より前に限る）
+- 参加申し込み（`applications`）は承認・削除で消えるので増え続けない。今のまま全件読む
+
 ## 差出人のアドレス（2026-12-03、v1.13）
 
 - Variables の `SMTP_FROM` で差出人のアドレスを変えられるようにした。省略すると今までどおり `SMTP_USER`。ログインは `SMTP_USER` のまま

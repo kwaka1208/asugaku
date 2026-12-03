@@ -1,5 +1,5 @@
 // 参加者向けのヘルプ（/help）。ログインしていなくても読める（参加を申し込む前の人にも見てもらうため）。
-// 管理者の操作は、管理者向けのヘルプ（/admin/help）に書く。内容は README の「使い方」と合わせる。
+// 管理者の操作は、管理者向けのヘルプ（/admin/help）に書く。内容は docs/usage.md（使い方）と合わせる。
 // 掲示板を使わない設定のときは、掲示板の説明を出さない
 import { Link } from 'react-router';
 import boardImg from '@/assets/help/board.jpg';

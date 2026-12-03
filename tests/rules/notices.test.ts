@@ -136,6 +136,8 @@ describe('画面の読み書き', () => {
     const stop = await waitState(db, 'alice', (s) => s.board === 1000);
     await markSeen(db, 'alice', 'board', 5000);
     await markSeen(db, 'alice', 'board', 3000);
+    // 書けたら、読み直さなくても手元の値が進む
+    expect(getNoticeState('alice')?.board).toBe(5000);
     stop();
     expect(((await readNotices('alice'))?.boardSeenAt as Timestamp).toMillis()).toBe(5000);
   });
@@ -153,6 +155,7 @@ describe('画面の読み書き', () => {
     await markTopicRead(db, 'alice', 'new', 3000);
     // 一覧を見た日時より前の書き込みは、覚えなくてよい
     await markTopicRead(db, 'alice', 'older', 1800);
+    expect(getNoticeState('alice')?.readTopics).toEqual({ keep: 2500, new: 3000 });
     stop();
     const read = (await readNotices('alice'))?.readTopics as Record<string, Timestamp>;
     expect(Object.fromEntries(Object.entries(read).map(([k, v]) => [k, v.toMillis()]))).toEqual({ keep: 2500, new: 3000 });

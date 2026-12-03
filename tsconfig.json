@@ -10,5 +10,5 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["scripts/**/*.ts", "tests/**/*.ts", "vitest.config.ts", "vitest.rules.config.ts"]
+  "include": ["scripts/**/*.ts", "tests/**/*.ts", "vitest.config.ts", "vitest.rules.config.ts", "vitest.lite.config.ts"]
 }

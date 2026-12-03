@@ -34,9 +34,9 @@ jobs:
             echo "ready=true" >> "$GITHUB_OUTPUT"
           else
             echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::Secret の FIREBASE_SERVICE_ACCOUNT が登録されていないため、メールを送りませんでした。README のセットアップ手順を確かめてください"
+            echo "::warning::Secret の FIREBASE_SERVICE_ACCOUNT が登録されていないため、メールを送りませんでした。セットアップの手順（docs/setup.md）を確かめてください"
             echo "### セットアップが終わっていないため、メールを送りませんでした" >> "$GITHUB_STEP_SUMMARY"
-            echo "Secret の \`FIREBASE_SERVICE_ACCOUNT\` を登録すると、次の回から動きます。README のセットアップ手順を確かめてください。" >> "$GITHUB_STEP_SUMMARY"
+            echo "Secret の \`FIREBASE_SERVICE_ACCOUNT\` を登録すると、次の回から動きます。セットアップの手順（docs/setup.md）を確かめてください。" >> "$GITHUB_STEP_SUMMARY"
           fi
 
   notify:
@@ -45,7 +45,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
-      contents: read
+      contents: write # 60 日ルールを避ける空のコミット（下記）
       pages: read # configure-pages
       actions: write # キープアライブ（下記）
     steps:
@@ -81,8 +81,29 @@ jobs:
           REMINDER_HOUR: ${{ vars.REMINDER_HOUR }}
 
       # 公開リポジトリで 60 日間コミットがないと、schedule のワークフローは自動で無効になる。
-      # イベントが空く期間にリマインドが黙って止まらないよう、毎回ワークフロー自身を有効にし直す。
-      # （この API で無効化までの期間がリセットされるかは未確認。無効化予告のメールが届いたら空コミットを push する）
+      # 公開リポジトリで 60 日間コミットがないと、schedule のワークフローは自動で無効になる（60 日ルール）。
+      # 既定のブランチの最後のコミットが 50 日より前なら、中身の変わらない空のコミットを 1 つ足して、期間を数え直させる。
+      # GITHUB_TOKEN で作ったコミットはほかのワークフロー（Deploy など）を動かさない。ブランチの保護などで書けなくても、送信は続ける
+      - name: 60 日ルールを避ける
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          branch=$(gh api "repos/$REPO" --jq .default_branch)
+          read -r sha date < <(gh api "repos/$REPO/commits/$branch" --jq '"\(.sha) \(.commit.committer.date)"')
+          days=$(( ( $(date +%s) - $(date -d "$date" +%s) ) / 86400 ))
+          echo "最後のコミットは ${days} 日前です"
+          if [ "$days" -lt 50 ]; then exit 0; fi
+          if tree=$(gh api "repos/$REPO/git/commits/$sha" --jq .tree.sha) \
+            && new=$(gh api "repos/$REPO/git/commits" -f message="Keep scheduled workflows active" -f tree="$tree" -f "parents[]=$sha" --jq .sha) \
+            && gh api -X PATCH "repos/$REPO/git/refs/heads/$branch" -f sha="$new" --silent; then
+            echo "空のコミット（$new）を足しました"
+          else
+            echo "::warning::空のコミットを足せませんでした。60 日間コミットがないと Notify が止まります。docs/operations.md の「Notify が止まらないようにする」を見てください"
+          fi
+
+      # あわせて、毎回ワークフロー自身を有効にし直す（念のため。止まっていたら、次に手動で動かしたときに戻る）
       - name: キープアライブ
         if: ${{ !cancelled() }}
         run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/notify.yml/enable"

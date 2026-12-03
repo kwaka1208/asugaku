@@ -7,7 +7,9 @@ import { POST_EXCERPT_LENGTH, type Mail } from '../../scripts/lib/messages';
 import {
   MAX_CONSECUTIVE_FAILURES,
   MAX_MAIL_ATTEMPTS,
+  RecipientError,
   SETTLE_MS,
+  mailErrorId,
   runNotify,
   type NotifyOptions,
   type Recipient,
@@ -56,10 +58,11 @@ async function addApplication(uid: string, extra: Record<string, unknown> = {}) 
   });
 }
 
-function sender(failFor: string[] = []) {
+function sender(failFor: string[] = [], rejected: string[] = []) {
   const sent: { to: Recipient; mail: Mail }[] = [];
   const send = async (to: Recipient, mail: Mail) => {
     if (failFor.includes(to.email)) throw new Error(`550 rejected: ${to.email}`);
+    if (rejected.includes(to.email)) throw new RecipientError(`Recipient command failed: 550 no such user`);
     sent.push({ to, mail });
   };
   return { sent, send };
@@ -587,6 +590,73 @@ describe('失敗が続いたとき', () => {
   });
 });
 
+describe('受け取れない宛先', () => {
+  it('記録して、連続の失敗に数えずにほかの人へ送り続け、次の回からは送らない', async () => {
+    const uids = ['m1', 'm2', 'm3', 'm4'];
+    for (const uid of uids) await addMember(uid, 'member');
+    // m1〜m3 が受け取れない。ふつうの失敗なら 3 回続いたところで止まる
+    const first = sender([], ['m1@example.org', 'm2@example.org', 'm3@example.org']);
+    const result = await run({ send: first.send });
+    expect(result.stopped).toBe(false);
+    expect(result.newMailErrors).toBe(3);
+    expect(first.sent.map((s) => s.to.email)).toEqual(['m4@example.org']);
+    const saved = await data(`mailErrors/${mailErrorId('m1@example.org')}`);
+    expect(saved).toMatchObject({ uid: 'm1', email: 'm1@example.org', error: 'Recipient command failed: 550 no such user' });
+    expect(saved?.at).toBeInstanceOf(Timestamp);
+
+    const second = sender();
+    const next = await run({ send: second.send });
+    expect(second.sent).toEqual([]);
+    expect(next.failed).toEqual([]);
+    expect(next.skipped.map((d) => d.uid)).toEqual(['m1', 'm2', 'm3']);
+  });
+
+  it('記録を消すと、次の回にまた送る', async () => {
+    await addMember('m1', 'member');
+    await run({ send: sender([], ['m1@example.org']).send });
+    await db.doc(`mailErrors/${mailErrorId('m1@example.org')}`).delete();
+
+    const retry = sender();
+    await run({ send: retry.send });
+    expect(retry.sent.map((s) => s.to.email)).toEqual(['m1@example.org']);
+  });
+
+  it('アドレスを変えた人には、新しいアドレスへ送る', async () => {
+    await addMember('m1', 'member');
+    await run({ send: sender([], ['m1@example.org']).send });
+    await db.doc('members/m1').update({ email: 'm1-new@example.org' });
+
+    const retry = sender();
+    await run({ send: retry.send });
+    expect(retry.sent.map((s) => s.to.email)).toEqual(['m1-new@example.org']);
+  });
+
+  it('大文字と小文字の違うアドレスも、同じ宛先とみなす', async () => {
+    await addMember('m1', 'member', { email: 'M1@Example.org' });
+    await db.doc(`mailErrors/${mailErrorId('m1@example.org')}`).set({ uid: 'm1', email: 'm1@example.org', error: 'x', at: nextTime() });
+    const { sent, send } = sender();
+    const result = await run({ send });
+    expect(sent).toEqual([]);
+    expect(result.skipped).toEqual([{ kind: 'welcome', uid: 'm1' }]);
+  });
+
+  it('もうメンバーでない人の記録は消す', async () => {
+    await db.doc(`mailErrors/${mailErrorId('gone@example.org')}`).set({ uid: 'gone', email: 'gone@example.org', error: 'x', at: nextTime() });
+    await run({ send: sender().send });
+    expect(await data(`mailErrors/${mailErrorId('gone@example.org')}`)).toBeUndefined();
+  });
+
+  it('dryRun では、記録済みの宛先を送らない予定として出し、記録は消さない', async () => {
+    await addMember('m1', 'member');
+    await db.doc(`mailErrors/${mailErrorId('m1@example.org')}`).set({ uid: 'm1', email: 'm1@example.org', error: 'x', at: nextTime() });
+    await db.doc(`mailErrors/${mailErrorId('gone@example.org')}`).set({ uid: 'gone', email: 'gone@example.org', error: 'x', at: nextTime() });
+    const result = await run({ dryRun: true });
+    expect(result.sent).toEqual([]);
+    expect(result.skipped).toEqual([{ kind: 'welcome', uid: 'm1' }]);
+    expect(await data(`mailErrors/${mailErrorId('gone@example.org')}`)).toBeDefined();
+  });
+});
+
 describe('問い合わせの通知', () => {
   async function addInquiry(id: string, uid: string, extra: Record<string, unknown> = {}) {
     await db.doc(`inquiries/${id}`).set({
@@ -658,6 +728,49 @@ describe('問い合わせの通知', () => {
     const none = sender(['owner@example.org', 'admin@example.org']);
     await run({ send: none.send });
     expect((await data('inquiries/q2'))?.notifiedAt).toBeUndefined();
+
+    const retry = sender();
+    await run({ send: retry.send });
+    expect(retry.sent.map((s) => s.mail.subject)).toEqual([
+      '【テストの会】問い合わせ：次回の持ち物',
+      '【テストの会】問い合わせ：次回の持ち物',
+    ]);
+    expect((await data('inquiries/q2'))?.notifiedAt).toBeInstanceOf(Timestamp);
+  });
+
+  it('前の回に読み終えたところより前のものは、読み直さない', async () => {
+    await addInquiry('q1', 'alice');
+    const first = sender();
+    await run({ send: first.send });
+    expect(first.sent).toHaveLength(2);
+    expect((await data('group/notify'))?.inquiriesFrom).toBeInstanceOf(Timestamp);
+
+    // 起点より前の日時で、通知済みの印のないものを置く（実際には起こらないが、読んでいないことを確かめる）
+    await addInquiry('old', 'alice', { subject: '古いもの', createdAt: Timestamp.fromMillis(0) });
+    await addInquiry('q2', 'alice', { subject: '新しいもの' });
+    const second = sender();
+    await run({ send: second.send });
+    expect(second.sent.map((s) => s.mail.subject)).toEqual([
+      '【テストの会】問い合わせ：新しいもの',
+      '【テストの会】問い合わせ：新しいもの',
+    ]);
+  });
+
+  it('送信を打ち切った回は、残ったものを次の回に送る', async () => {
+    await addInquiry('q1', 'alice', { subject: '1 通目' });
+    await addInquiry('q2', 'alice', { subject: '2 通目' });
+    const broken = sender(['owner@example.org', 'admin@example.org', 'alice@example.org']);
+    const result = await run({ send: broken.send });
+    expect(result.stopped).toBe(true);
+
+    const retry = sender();
+    await run({ send: retry.send });
+    expect(retry.sent.map((s) => s.mail.subject)).toEqual([
+      '【テストの会】問い合わせ：1 通目',
+      '【テストの会】問い合わせ：1 通目',
+      '【テストの会】問い合わせ：2 通目',
+      '【テストの会】問い合わせ：2 通目',
+    ]);
   });
 
   it('送信中に削除された問い合わせは、記録できなくても止まらない', async () => {

@@ -7,7 +7,7 @@ import {
   initializeTestEnvironment,
   type RulesTestEnvironment,
 } from '@firebase/rules-unit-testing';
-import { Timestamp, deleteField, doc, getDoc, getDocs, collection, setDoc, updateDoc, type Firestore } from 'firebase/firestore';
+import { Timestamp, deleteDoc, deleteField, doc, getDoc, getDocs, collection, setDoc, updateDoc, type Firestore } from 'firebase/firestore';
 import { ERASED_NAME, erasePerson } from '../../web/src/lib/erase';
 import { updatePrivacyPolicy } from '../../web/src/lib/group';
 import type { Role } from '../../web/src/lib/membership';
@@ -230,5 +230,27 @@ describe('Notify が最後に動いた日時（group/heartbeat）', () => {
     await assertSucceeds(getDoc(doc(userDb('admin'), 'group', 'heartbeat')));
     await assertFails(getDoc(doc(userDb('alice'), 'group', 'heartbeat')));
     await assertFails(setDoc(doc(userDb('owner'), 'group', 'heartbeat'), { ranAt: Timestamp.now() }));
+  });
+});
+
+describe('受け取れない宛先（mailErrors）', () => {
+  beforeEach(async () => {
+    await seedMember('owner', 'owner');
+    await seedMember('admin', 'admin');
+    await seedMember('alice', 'member');
+    await seed((db) => setDoc(doc(db, 'mailErrors', 'alice@example.com'), { uid: 'alice', email: 'alice@example.com', error: 'x', at: Timestamp.now() }));
+  });
+
+  it('管理者は読めて消せる。メンバーは読めない', async () => {
+    await assertFails(getDoc(doc(userDb('alice'), 'mailErrors', 'alice@example.com')));
+    await assertSucceeds(getDocs(collection(userDb('admin'), 'mailErrors')));
+    await assertSucceeds(deleteDoc(doc(userDb('admin'), 'mailErrors', 'alice@example.com')));
+  });
+
+  it('だれも書けない（書くのは Notify だけ）', async () => {
+    const data = { uid: 'alice', email: 'alice@example.com', error: 'x', at: Timestamp.now() };
+    await assertFails(setDoc(doc(userDb('owner'), 'mailErrors', 'bob@example.com'), data));
+    await assertFails(updateDoc(doc(userDb('owner'), 'mailErrors', 'alice@example.com'), { error: 'y' }));
+    await assertFails(deleteDoc(doc(userDb('alice'), 'mailErrors', 'alice@example.com')));
   });
 });

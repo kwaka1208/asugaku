@@ -106,6 +106,14 @@ function report(result: NotifyResult, dryRun: boolean) {
           : f.uid;
     console.log(`- ${KIND_LABEL[f.kind]}の送信に失敗しました（${where}）：${mask(f.error)}`);
   }
+  if (result.newMailErrors > 0) {
+    console.log(
+      `- 受け取れない宛先 ${result.newMailErrors} 件を記録しました。管理者の画面に出るので、メールアドレスを直してから記録を消してください。`,
+    );
+  }
+  if (result.skipped.length > 0) {
+    console.log(`- 受け取れない宛先として記録済みの ${result.skipped.length} 通は、送りませんでした（記録を消すと、次の回から送ります）。`);
+  }
   if (result.stopped) console.log('- 送信の失敗が続いたため、残りは次の回に送ります。SMTP の設定や送信上限を確認してください。');
   for (const w of result.warnings) console.log(`- 注意：${w}`);
 }
