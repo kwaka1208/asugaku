@@ -180,7 +180,7 @@ GitHub Actions が Firestore を読み書きするための鍵を作ります。
 | 名前 | 中身 |
 |---|---|
 | `FIREBASE_SERVICE_ACCOUNT` | 手順 4 の JSON ファイルの中身を、そのまますべて貼り付けます |
-| `SMTP_USER` | 送信に使う Gmail アドレス |
+| `SMTP_USER` | 送信に使う Google アカウントのメールアドレス（ログインに使うアドレス。エイリアスではなく、こちらを入れます） |
 | `SMTP_PASSWORD` | 手順 5 のアプリパスワード（空白は除いてもそのままでもかまいません） |
 
 **Variables** タブ → **New repository variable** で、手順 2 で控えた 4 つを登録します。
@@ -482,10 +482,13 @@ GitHub Actions が Firestore を読み書きするための鍵を作ります。
 
 | 名前 | 説明 | 省略したとき |
 |---|---|---|
+| `SMTP_FROM` | 差出人のアドレス。Gmail のエイリアスから送りたいときに使います（下の注意を参照） | `SMTP_USER` のアドレスから送る |
 | `REPLY_TO` | メールの返信先のアドレス | 返信先を付けない（送信元に返信が届きます） |
 | `REMINDER_HOUR` | リマインドを送り始める、開催前日の時刻（日本時間、0〜23） | 18 |
 | `SMTP_HOST` / `SMTP_PORT` | Gmail 以外から送るときの SMTP サーバー | `smtp.gmail.com` / `465` |
 | `OGP_IMAGE_URL` | SNS でリンクを共有したときに出す画像の URL（[OGP](#sns-での見え方ogp)） | `custom/ogp.png` があればそれ、なければ既定の画像 |
+
+`SMTP_FROM` にエイリアスを入れるときは、先に Gmail の **設定** → **アカウント** → **他のメールアドレスを追加**（「他のアドレスからメールを送信」）で、そのアドレスを登録して確認を済ませてください。登録していないと、Gmail が差出人を `SMTP_USER` のアドレスに書き換えます。返信だけを別のアドレスで受けたいときは、`SMTP_FROM` ではなく `REPLY_TO` で足ります。
 
 ## SNS での見え方（OGP）
 
