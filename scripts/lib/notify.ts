@@ -90,6 +90,10 @@ export interface NotifyResult {
   /** 送ったメール（dryRun では送る予定のメール） */
   sent: Delivery[];
   failed: (Delivery & { error: string })[];
+  /** 届かない宛先として記録済みのため、送らなかったもの */
+  skipped: Delivery[];
+  /** この回に、届かない宛先として新しく記録した件数 */
+  newMailErrors: number;
   /** 失敗が続いたため、途中で送信をやめた */
   stopped: boolean;
   /** 通知済みにした申し込みの件数（dryRun では通知する予定の件数） */
@@ -107,6 +111,25 @@ export interface NotifyResult {
   /** 受付メールとリマインドの対象にしたイベント（dryRun の見本に使う） */
   events: Map<string, EventSummary>;
   warnings: string[];
+}
+
+/**
+ * 宛先そのものが受け取れないとわかった送信の失敗（SMTP サーバーが RCPT TO を 5xx で断った、宛先の形が正しくない）。
+ * SMTP の設定や上限の問題ではないので、連続の失敗には数えない。その宛先は mailErrors に記録し、管理者が消すまで送らない
+ */
+export class RecipientError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'RecipientError';
+  }
+}
+
+/** 届かない宛先の記録（Admin SDK だけが書く。管理者が読み、消すと次の回からまた送る） */
+export const MAIL_ERRORS_COLLECTION = 'mailErrors';
+
+/** mailErrors のドキュメントの ID。メールアドレスを小文字にし、ID に使えない / を置き換える */
+export function mailErrorId(email: string): string {
+  return email.trim().toLowerCase().replaceAll('/', '%2F');
 }
 
 /** 連続でこの回数失敗したら、SMTP の設定や上限の問題とみなして送信をやめる */
@@ -135,6 +158,8 @@ export async function runNotify(opts: NotifyOptions): Promise<NotifyResult> {
   const result: NotifyResult = {
     sent: [],
     failed: [],
+    skipped: [],
+    newMailErrors: 0,
     stopped: false,
     notifiedApplications: 0,
     completedMails: 0,
@@ -146,9 +171,15 @@ export async function runNotify(opts: NotifyOptions): Promise<NotifyResult> {
     warnings: [],
   };
   let consecutiveFailures = 0;
+  /** 届かない宛先（mailErrors の ID）。読むのはグループを確かめたあと */
+  const badRecipients = new Set<string>();
 
   /** 1 通送る。送れたら true */
   const deliver = async (delivery: Delivery, to: Recipient, mail: Mail): Promise<boolean> => {
+    if (badRecipients.has(mailErrorId(to.email))) {
+      result.skipped.push(delivery);
+      return false;
+    }
     if (dryRun) {
       result.sent.push(delivery);
       return true;
@@ -160,8 +191,21 @@ export async function runNotify(opts: NotifyOptions): Promise<NotifyResult> {
     try {
       await opts.send(to, mail);
     } catch (e) {
-      consecutiveFailures++;
       result.failed.push({ ...delivery, error: (e as Error).message });
+      if (e instanceof RecipientError) {
+        // 宛先の問題なので、ほかの宛先への送信は続ける。この回の残りと次の回からは、管理者が記録を消すまで送らない
+        const id = mailErrorId(to.email);
+        badRecipients.add(id);
+        result.newMailErrors++;
+        await db.collection(MAIL_ERRORS_COLLECTION).doc(id).set({
+          uid: delivery.uid,
+          email: to.email,
+          error: e.message,
+          at: FieldValue.serverTimestamp(),
+        });
+      } else {
+        consecutiveFailures++;
+      }
       return false;
     }
     consecutiveFailures = 0;
@@ -183,6 +227,16 @@ export async function runNotify(opts: NotifyOptions): Promise<NotifyResult> {
 
   const members = (await db.collection('members').orderBy('joinedAt').get()).docs;
   const admins = members.filter((m) => ['owner', 'admin'].includes(m.get('role')));
+
+  // 届かない宛先の記録を読む。もうメンバーでない人の記録は、個人情報を残さないよう消す
+  const memberIds = new Set(members.map((m) => m.id));
+  for (const doc of (await db.collection(MAIL_ERRORS_COLLECTION).get()).docs) {
+    if (!memberIds.has(doc.get('uid'))) {
+      if (!dryRun) await doc.ref.delete();
+      continue;
+    }
+    badRecipients.add(doc.id);
+  }
 
   /**
    * 管理者宛てのまとめの通知を、管理者 1 人につき 1 通送る。本人が書いたもの（uid が同じもの）は、その人宛てには載せない。
@@ -257,8 +311,10 @@ export async function runNotify(opts: NotifyOptions): Promise<NotifyResult> {
   // 新しい申込の通知の対象にもならない
   // リマインドは、開催日を後ろにずらしたら、新しい日の前日に送り直す（wasReminded）
   const reminderHour = opts.reminderHour ?? DEFAULT_REMINDER_HOUR;
-  const events = (await db.collection('events').where('published', '==', true).get()).docs
-    .filter((e) => e.get('startAt').toMillis() > now.getTime() && e.get('cancelled') !== true)
+  // 開始前のものだけを Firestore から読む（過去のイベントは増え続けるので、毎時すべて読まない）。
+  // 公開中かどうかは読んだあとで見る（両方で絞ると複合インデックスが要るため。開始前の非公開のイベントはわずか）
+  const events = (await db.collection('events').where('startAt', '>', Timestamp.fromDate(now)).get()).docs
+    .filter((e) => e.get('published') === true && e.get('cancelled') !== true)
     .sort((a, b) => a.get('startAt').toMillis() - b.get('startAt').toMillis());
   for (const doc of events) {
     const event: EventSummary = {
@@ -441,11 +497,23 @@ export async function runNotify(opts: NotifyOptions): Promise<NotifyResult> {
 
   // 問い合わせ：古い順に、送った人を除く管理者全員へ 1 通ずつ送る。返信先は送った人。
   // 申し込みの通知と同じく、1 人にでも届けば通知済みにする
-  const inquiries = (await db.collection('inquiries').orderBy('createdAt').get()).docs.filter(
-    (q) => q.get('notifiedAt') == null,
-  );
+  // 問い合わせは管理者が消すまで残るので、前の回に読み終えたところ（group/notify の inquiriesFrom）から後だけを読む。
+  // 次の回の起点は、まだ届いていないもののうち最も古いもの。なければ最後に読んだもの（ただし cutoff より前。
+  // 書き込みの確定が前後して、読んだ時点でまだ見えていなかったものを取りこぼさないように）
+  const inquiriesFrom: Timestamp | undefined = state.get('inquiriesFrom') ?? undefined;
+  const inquiryDocs = (
+    await (inquiriesFrom ? db.collection('inquiries').where('createdAt', '>=', inquiriesFrom) : db.collection('inquiries'))
+      .orderBy('createdAt')
+      .get()
+  ).docs;
+  const inquiries = inquiryDocs.filter((q) => q.get('notifiedAt') == null);
+  /** 届いていない（打ち切りで送らなかったものを含む）うち、最も古いもの */
+  let firstUndone: Timestamp | undefined;
   for (const doc of inquiries) {
-    if (result.stopped) break;
+    if (result.stopped) {
+      firstUndone ??= doc.get('createdAt');
+      break;
+    }
     const mail = inquiryMail(groupName, siteUrl, {
       realName: doc.get('realName'),
       nickname: doc.get('nickname'),
@@ -463,7 +531,12 @@ export async function runNotify(opts: NotifyOptions): Promise<NotifyResult> {
     if (delivered) {
       result.notifiedInquiries++;
       if (!dryRun) await record(doc.ref, 'notifiedAt');
-    }
+    } else firstUndone ??= doc.get('createdAt');
+  }
+  if (!dryRun) {
+    const last: Timestamp | undefined = inquiryDocs.at(-1)?.get('createdAt');
+    const next = firstUndone ?? (last && last.toMillis() < cutoff.toMillis() ? last : cutoff);
+    if (!inquiriesFrom || next.toMillis() !== inquiriesFrom.toMillis()) await stateRef.set({ inquiriesFrom: next }, { merge: true });
   }
 
   // 最後に動いた日時を残す。管理者の画面が、定期実行が止まっていないか（GitHub の 60 日ルールなど）を見て知らせる

@@ -1,7 +1,18 @@
 // 管理者の画面に出す、Notify（毎時の Actions）の注意と、すぐに送る手順
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link } from 'react-router';
 import { db } from '@/lib/firebase';
-import { getNotifyRanAt, notifyActionsUrl, notifyStaleHours } from '@/lib/notifyHealth';
+import { formatDateTime } from '@/lib/format';
+import {
+  deleteMailError,
+  getNotifyRanAt,
+  listMailErrors,
+  notifyActionsUrl,
+  notifyStaleHours,
+  type MailError,
+} from '@/lib/notifyHealth';
+
+const mailErrorsKey = ['admin', 'mailErrors'] as const;
 
 const actionsUrl = notifyActionsUrl(import.meta.env.VITE_GITHUB_REPOSITORY);
 
@@ -16,8 +27,18 @@ function ActionsLink() {
   );
 }
 
-/** Notify がしばらく動いていなければ、止まっているかもしれないと知らせる（動いていれば何も出さない） */
+/** Notify の注意（止まっていないか、受け取れない宛先がないか）。どちらもなければ何も出さない */
 export function NotifyHealth() {
+  return (
+    <>
+      <NotifyStale />
+      <MailErrors />
+    </>
+  );
+}
+
+/** Notify がしばらく動いていなければ、止まっているかもしれないと知らせる（動いていれば何も出さない） */
+function NotifyStale() {
   const ranAt = useQuery({ queryKey: ['admin', 'notifyRanAt'], queryFn: () => getNotifyRanAt(db), staleTime: 10 * 60 * 1000 });
   if (!ranAt.isSuccess) return null;
   const hours = notifyStaleHours(ranAt.data, new Date());
@@ -41,6 +62,51 @@ export function NotifyHealth() {
         <li>操作できるのは、リポジトリを編集できる GitHub アカウントの人だけです。わからないときは、サイトを立ち上げた人に伝えてください。</li>
       </ul>
     </section>
+  );
+}
+
+/** 受け取れない宛先があれば知らせる。アドレスを直してから記録を消すと、次の回からまた送る */
+function MailErrors() {
+  const errors = useQuery({ queryKey: mailErrorsKey, queryFn: () => listMailErrors(db), staleTime: 10 * 60 * 1000 });
+  if (!errors.isSuccess || errors.data.length === 0) return null;
+  return (
+    <section className="notice notice-warning stack" role="status" aria-label="受け取れないメールアドレス">
+      <p>
+        <strong>メールを受け取れないアドレスがあります。</strong>
+        送り先のメールサーバーに断られたため、このアドレスにはメールを送っていません。
+      </p>
+      <ul>
+        {errors.data.map((e) => (
+          <MailErrorItem key={e.id} error={e} />
+        ))}
+      </ul>
+      <p className="help">
+        メンバーのアドレスは、ログインに使った Google アカウントのものです。アカウントが消された、受信の容量がいっぱい、などが考えられます。本人に確かめてもらい、受け取れるようになったら「もう一度送る」を押してください。次の回から、またこのアドレスに送ります。
+      </p>
+    </section>
+  );
+}
+
+function MailErrorItem({ error }: { error: MailError }) {
+  const queryClient = useQueryClient();
+  const remove = useMutation({
+    mutationFn: () => deleteMailError(db, error.id),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: mailErrorsKey }),
+  });
+  return (
+    <li>
+      <Link to={`/admin/members/${error.uid}`}>{error.email}</Link>
+      {error.at && <>（{formatDateTime(error.at)}）</>}：<span className="help">{error.error}</span>{' '}
+      <button type="button" className="button-secondary" disabled={remove.isPending} onClick={() => remove.mutate()}>
+        もう一度送る
+      </button>
+      {remove.isError && (
+        <span className="error" role="alert">
+          {' '}
+          消せませんでした。
+        </span>
+      )}
+    </li>
   );
 }
 

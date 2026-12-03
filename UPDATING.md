@@ -155,7 +155,7 @@ Codespaces を使い終わったら、リポジトリのページの **Code** �
    | `firebase.projectId` | `FIREBASE_PROJECT_ID` |
    | `firebase.appId` | `FIREBASE_APP_ID` |
 
-2. 必要なら、次の Variables も登録します（[README の「設定（Variables）」](README.md#設定variables)）。
+2. 必要なら、次の Variables も登録します（[メールと運用の「設定（Variables）」](docs/operations.md#設定variables)）。
    - `REPLY_TO`：旧版では `group.contact_email` が返信先でした。同じにするなら、そのアドレスを登録します
    - `REMINDER_HOUR`：旧版の `mail.reminder_hour` を 18 以外にしていたら、その値を登録します
    - `SMTP_HOST` / `SMTP_PORT`：旧版の `mail.smtp_host` / `mail.smtp_port` を変えていたら、その値を登録します
@@ -169,7 +169,7 @@ Codespaces を使い終わったら、リポジトリのページの **Code** �
 
 ### 3. 新版を始める
 
-1. サイトを開き、**グループを作成** から、特権管理者になる人の Google アカウントでグループを作ります（[README のセットアップの手順 9](README.md#9-グループを作る)）。切り替えた直後は、Firestore のインデックスの準備に数分かかり、「サイトの準備をしています」と出ることがあります。準備ができると自動で表示が切り替わります
+1. サイトを開き、**グループを作成** から、特権管理者になる人の Google アカウントでグループを作ります（[セットアップの手順 9](docs/setup.md#9-グループを作る)）。切り替えた直後は、Firestore のインデックスの準備に数分かかり、「サイトの準備をしています」と出ることがあります。準備ができると自動で表示が切り替わります
 2. ほかの管理者やメンバーには、サイトから参加を申し込んでもらい、承認します。旧版の `admins` は引き継がれません。
 3. これから開催するイベントがあれば、**イベント管理** から作り直し、メンバーに申し込み直してもらいます。
 4. `site/` は新版では使わないので、消してかまいません（GitHub の画面で `site/` の中のファイルを消してコミットします）。

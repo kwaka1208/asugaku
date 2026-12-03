@@ -9,10 +9,9 @@ import {
   collectionGroup,
   deleteField,
   doc,
-  getCountFromServer,
+  getDoc,
   getDocs,
   limit,
-  onSnapshot,
   orderBy,
   query,
   serverTimestamp,
@@ -24,6 +23,7 @@ import {
   type Firestore,
 } from 'firebase/firestore';
 import type { TopicDoc } from './board';
+import { getCount } from './count';
 
 /** 新着として読む数の上限。これ以上は「20+」のように出す */
 export const NOTICE_LIMIT = 20;
@@ -73,38 +73,47 @@ interface Store {
 }
 const stores = new Map<string, Store>();
 
+function emit(store: Store) {
+  for (const l of store.listeners) l();
+}
+
 /**
- * notices/{uid} を購読する（useSyncExternalStore 用）。同じ uid は 1 つの購読を分け合い、だれも使わなくなったら止める。
+ * notices/{uid} を読む（useSyncExternalStore 用）。同じ uid は 1 つの読み込みを分け合い、だれも使わなくなったら止める。
+ * ほかの端末で見た分を取り込むため、画面を開いているあいだは NOTICE_REFETCH_MS ごとに読み直す。
+ * 自分の書き込み（markSeen・markTopicRead）は、書けたらすぐに手元にも反映する。
  * まだなければ、今から数え始めるドキュメントを作る
  */
 export function subscribeNoticeState(db: Firestore, uid: string, listener: () => void): () => void {
   let store = stores.get(uid);
   if (!store) {
     const created: Store = { state: null, listeners: new Set(), stop: () => {} };
-    let creating = false;
-    created.stop = onSnapshot(
-      noticeRef(db, uid),
-      (snap) => {
+    let stopped = false;
+    const load = async () => {
+      try {
+        const snap = await getDoc(noticeRef(db, uid));
+        if (stopped) return;
         if (!snap.exists()) {
-          // キャッシュだけの「ない」は信じない（本当はあるのに、作り直して数え直さないように）
-          if (!snap.metadata.fromCache && !creating) {
-            creating = true;
-            setDoc(noticeRef(db, uid), {
-              boardSeenAt: serverTimestamp(),
-              registrationsSeenAt: serverTimestamp(),
-              readTopics: {},
-            }).catch(() => {
-              creating = false;
-            });
-          }
-          return;
+          await setDoc(noticeRef(db, uid), {
+            boardSeenAt: serverTimestamp(),
+            registrationsSeenAt: serverTimestamp(),
+            readTopics: {},
+          });
+          if (stopped) return;
+          created.state = parseNoticeState({});
+        } else {
+          created.state = parseNoticeState(snap.data());
         }
-        created.state = parseNoticeState(snap.data({ serverTimestamps: 'estimate' }));
-        for (const l of created.listeners) l();
-      },
-      // 読めないとき（ログアウトした直後など）は、新着を出さないだけにする
-      () => {},
-    );
+        emit(created);
+      } catch {
+        // 読めないとき（ログアウトした直後など）は、新着を出さないだけにする
+      }
+    };
+    void load();
+    const timer = setInterval(() => void load(), NOTICE_REFETCH_MS);
+    created.stop = () => {
+      stopped = true;
+      clearInterval(timer);
+    };
     store = created;
     stores.set(uid, store);
   }
@@ -119,6 +128,14 @@ export function subscribeNoticeState(db: Firestore, uid: string, listener: () =>
   };
 }
 
+/** 書けたあと、手元の状態も同じように進める */
+function applyLocal(uid: string, change: (state: NoticeState) => NoticeState) {
+  const store = stores.get(uid);
+  if (!store?.state) return;
+  store.state = change(store.state);
+  emit(store);
+}
+
 /** 今わかっている、どこまで見たか。まだ読めていなければ null */
 export function getNoticeState(uid: string): NoticeState | null {
   return stores.get(uid)?.state ?? null;
@@ -129,6 +146,7 @@ export async function markSeen(db: Firestore, uid: string, kind: SeenKind, at: n
   const state = getNoticeState(uid);
   if (!state || at <= state[kind]) return;
   await updateDoc(noticeRef(db, uid), { [FIELD[kind]]: Timestamp.fromMillis(at) });
+  applyLocal(uid, (s) => ({ ...s, [kind]: Math.max(s[kind], at) }));
 }
 
 /**
@@ -149,6 +167,14 @@ export async function markTopicRead(db: Firestore, uid: string, topicId: string,
     [`readTopics.${topicId}`]: Timestamp.fromMillis(at),
     ...Object.fromEntries(removed),
   });
+  const drop = new Set(removed.map(([key]) => (key as string).slice('readTopics.'.length)));
+  applyLocal(uid, (s) => ({
+    ...s,
+    readTopics: {
+      ...Object.fromEntries(Object.entries(s.readTopics).filter(([id]) => !drop.has(id))),
+      [topicId]: Math.max(s.readTopics[topicId] ?? 0, at),
+    },
+  }));
 }
 
 /** 話題に、まだ読んでいない書き込みがあるか */
@@ -161,7 +187,7 @@ export function isUnreadTopic(topic: Pick<TopicDoc, 'id' | 'lastPostedAt'>, sinc
 
 /** 承認・削除を待っている参加申し込みの数（管理者だけ） */
 export async function countApplications(db: Firestore): Promise<number> {
-  return (await getCountFromServer(collection(db, 'applications'))).data().count;
+  return (await getCount(collection(db, 'applications'))).data().count;
 }
 
 export interface NewRegistration {

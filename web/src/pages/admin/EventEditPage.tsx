@@ -12,15 +12,13 @@ import { listRegistrations } from '@/lib/registrations';
 import { isPermissionDenied } from '@/lib/errors';
 import { copyForm, emptyEventForm, eventToForm, formToInput, withStartAt, type EventFormValues } from '@/lib/eventForm';
 import {
-  ONLINE_VENUE,
-  checkLabelOf,
-  createEvent,
-  deleteEvent,
-  getEvent,
-  getOnlineAccess,
-  updateEvent,
-  type EventDoc,
-  type EventInput,
+ONLINE_VENUE,
+checkLabelOf,
+createEvent,getEvent,
+getOnlineAccess,
+updateEvent,
+type EventDoc,
+type EventInput
 } from '@/lib/events';
 import { db } from '@/lib/firebase';
 import { LIMITS } from '@/lib/limits';
@@ -30,6 +28,8 @@ import { adminEventsKey } from './adminEventsKey';
 import { mailsKey } from './adminKeys';
 import { Registrants } from './Registrants';
 import { Waitlist } from './Waitlist';
+import { DateTimeField, CapacityField } from './eventFields';
+import { DeleteSection } from './EventDeleteSection';
 
 export function EventNewPage() {
   // ?from=<イベントの ID> なら、そのイベントを複製する
@@ -324,113 +324,5 @@ function EventForm({
 
       {event && <DeleteSection event={event} />}
     </main>
-  );
-}
-
-function DateTimeField(props: {
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  required?: boolean;
-  help?: string;
-}) {
-  const id = useId();
-  const helpId = props.help ? `${id}-help` : undefined;
-  return (
-    <div className="field">
-      <label className="label" htmlFor={id}>
-        {props.label}
-        {props.required && <span className="tag">必須</span>}
-      </label>
-      <input
-        id={id}
-        className="input"
-        type="datetime-local"
-        value={props.value}
-        required={props.required}
-        aria-describedby={helpId}
-        onChange={(e) => props.onChange(e.target.value)}
-      />
-      {props.help && (
-        <span className="help" id={helpId}>
-          {props.help}
-        </span>
-      )}
-    </div>
-  );
-}
-
-function CapacityField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
-  const id = useId();
-  return (
-    <div className="field">
-      <label className="label" htmlFor={id}>
-        定員
-      </label>
-      <input
-        id={id}
-        className="input input-short"
-        type="text"
-        inputMode="numeric"
-        value={value}
-        aria-describedby={`${id}-help`}
-        onChange={(e) => onChange(e.target.value)}
-      />
-      <span className="help" id={`${id}-help`}>
-        人数を入れます。空にすると定員なしになります。
-      </span>
-    </div>
-  );
-}
-
-function DeleteSection({ event }: { event: EventDoc }) {
-  const queryClient = useQueryClient();
-  const navigate = useNavigate();
-  const [confirming, setConfirming] = useState(false);
-  const remove = useMutation({
-    mutationFn: () => deleteEvent(db, event.id),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: adminEventsKey });
-      navigate('/admin/events');
-    },
-  });
-
-  if (event.registrationCount > 0) {
-    return (
-      <section className="card">
-        <h2 className="card-title">イベントの削除</h2>
-        <p>
-          申込があるイベントは削除できません。取りやめるときは、「中止にする」にチェックを入れて保存してください（申込者にメールで知らせられます）。
-        </p>
-      </section>
-    );
-  }
-
-  return (
-    <section className="card">
-      <h2 className="card-title">イベントの削除</h2>
-      {remove.isError && (
-        <p className="error" role="alert">
-          削除できませんでした。申込が入った可能性があります。再読み込みしてください。
-        </p>
-      )}
-      {confirming ? (
-        <div className="confirm" role="group" aria-label="削除の確認">
-          <p>「{event.title}」を削除します。元には戻せません。よろしいですか？</p>
-          <div className="actions">
-            <button type="button" className="button-danger" disabled={remove.isPending} onClick={() => remove.mutate()}>
-              削除する
-            </button>
-            <button type="button" className="button-secondary" disabled={remove.isPending} onClick={() => setConfirming(false)}>
-              やめる
-            </button>
-          </div>
-        </div>
-      ) : (
-        <button type="button" className="button-secondary is-destructive" onClick={() => setConfirming(true)}>
-          このイベントを削除する
-        </button>
-      )}
-    </section>
   );
 }
